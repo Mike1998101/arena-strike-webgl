@@ -71,8 +71,10 @@
           var reader = response.body.getReader();
           return reader.read().then(function (chunk) {
             reader.cancel();
-            var head = new TextDecoder().decode((chunk.value || new Uint8Array()).slice(0, 41));
-            return head.indexOf("version https://git-lfs") === 0 ? lfsDataUrl : localDataUrl;
+            // The real build data is a gzip stream (0x1f 0x8b); anything else
+            // (the LFS pointer, an error page, an empty response) is not the build.
+            var magic = chunk.value || new Uint8Array();
+            return magic[0] === 0x1f && magic[1] === 0x8b ? localDataUrl : lfsDataUrl;
           });
         }).catch(function () { return lfsDataUrl; });
       }

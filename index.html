@@ -127,9 +127,9 @@
         document.querySelector("#unity-container").className = "unity-mobile";
         canvas.className = "unity-mobile";
 
-        // To lower canvas resolution on mobile devices to gain some
-        // performance, uncomment the following line:
-        // config.devicePixelRatio = 1;
+        // Lower the canvas resolution on mobile devices: a phone's devicePixelRatio
+        // of 2-3 renders the scene at 4-9x the pixels and runs out of memory.
+        config.devicePixelRatio = 1;
 
 
       } else {
@@ -161,7 +161,9 @@
                 };
 
               }).catch((message) => {
-                alert(message);
+                // Show the failure on the page instead of a blocking alert, so a
+                // phone that can't run the build says why instead of staying blank.
+                unityShowBanner(message, 'error');
               });
             };
 

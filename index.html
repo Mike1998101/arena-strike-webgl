@@ -56,6 +56,31 @@
         updateBannerVisibility();
       }
 
+      // Replaces Unity's unhelpful sad-face screen with the actual message,
+      // so a failed start on a phone or an old browser explains itself.
+      function showStartupMessage(title, detail) {
+        var box = document.getElementById("unity-startup-message");
+        if (!box) {
+          box = document.createElement("div");
+          box.id = "unity-startup-message";
+          box.style.cssText = "position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;background:#222;color:#fff;font-family:sans-serif;text-align:center;";
+          document.body.appendChild(box);
+        }
+        box.innerHTML = "";
+        var heading = document.createElement("div");
+        heading.style.cssText = "font-size:18px;font-weight:600;";
+        heading.textContent = title;
+        box.appendChild(heading);
+        if (detail) {
+          var text = document.createElement("div");
+          text.style.cssText = "font-size:13px;line-height:1.5;color:#ccc;max-width:36em;word-break:break-word;";
+          text.textContent = detail;
+          box.appendChild(text);
+        }
+        var loading = document.querySelector("#unity-loading-container");
+        if (loading) loading.style.display = "none";
+      }
+
       var buildUrl = "Build";
       var loaderUrl = buildUrl + "/ArenaStrikeWeb.loader.js";
       var config = {
@@ -74,12 +99,16 @@
         productName: "Arena Strike",
         productVersion: "0.1.0-web",
         showBanner: unityShowBanner,
-        // errorHandler: function(err, url, line) {
-        //    alert("error " + err + " occurred at line " + line);
-        //    // Return 'true' if you handled this error and don't want Unity
-        //    // to process it further, 'false' otherwise.
-        //    return true;
-        // },
+        errorHandler: function(err, url, line) {
+          console.error("Unity error:", err, url, line);
+          // Only take over for start-up failures; a mid-game hiccup keeps Unity's own handling.
+          var loading = document.querySelector("#unity-loading-container");
+          var starting = !loading || getComputedStyle(loading).display !== "none";
+          if (starting) {
+            showStartupMessage("The game could not start", err + (line ? " (line " + line + ")" : ""));
+          }
+          return starting;
+        },
       };
 
       // By default, Unity keeps WebGL canvas render target size matched with
@@ -120,6 +149,14 @@
       }
 
 
+      var hasWebGL2 = false;
+      try {
+        hasWebGL2 = !!document.createElement("canvas").getContext("webgl2");
+      } catch (e) {}
+      if (!hasWebGL2) {
+        showStartupMessage("This game needs WebGL 2", "Your browser cannot create a WebGL 2 context, which this build requires. Open the page in Chrome, Edge or Firefox on a desktop computer — phone browsers usually cannot run this build.");
+      }
+
       var script = document.createElement("script");
       script.src = loaderUrl;
       script.onload = () => {
@@ -139,11 +176,13 @@
                 };
 
               }).catch((message) => {
-                alert(message);
+                showStartupMessage("The game could not start", message);
               });
             };
 
-      document.body.appendChild(script);
+      if (hasWebGL2) {
+        document.body.appendChild(script);
+      }
 
     </script>
   </body>

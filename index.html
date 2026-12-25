@@ -58,9 +58,28 @@
 
       var buildUrl = "Build";
       var loaderUrl = buildUrl + "/ArenaStrikeWeb.loader.js";
+
+      // ArenaStrikeWeb.data.unityweb is stored in Git LFS. Hosts that don't run
+      // "git lfs pull" serve the 134-byte pointer file instead of the build, which
+      // makes the game fail to load, so detect that and read the build straight
+      // from the repository's LFS storage instead.
+      var localDataUrl = buildUrl + "/ArenaStrikeWeb.data.unityweb";
+      var lfsDataUrl = "https://media.githubusercontent.com/media/Mike1998101/arena-strike-webgl/main/" + localDataUrl;
+      function resolveDataUrl() {
+        return fetch(localDataUrl).then(function (response) {
+          if (!response.ok || !response.body) return lfsDataUrl;
+          var reader = response.body.getReader();
+          return reader.read().then(function (chunk) {
+            reader.cancel();
+            var head = new TextDecoder().decode((chunk.value || new Uint8Array()).slice(0, 41));
+            return head.indexOf("version https://git-lfs") === 0 ? lfsDataUrl : localDataUrl;
+          });
+        }).catch(function () { return lfsDataUrl; });
+      }
+
       var config = {
         arguments: [],
-        dataUrl: buildUrl + "/ArenaStrikeWeb.data.unityweb",
+        dataUrl: localDataUrl,
         frameworkUrl: buildUrl + "/ArenaStrikeWeb.framework.js.unityweb",
         codeUrl: buildUrl + "/ArenaStrikeWeb.wasm.unityweb",
         streamingAssetsUrl: "StreamingAssets",
@@ -126,13 +145,16 @@
         const loadingContainer = document.querySelector("#unity-loading-container");
         const progressBarFull = document.querySelector("#unity-progress-bar-full");
 
-        createUnityInstance(canvas, config, (progress) => {
-          if (progress < 1) {
-            loadingContainer.style.display = "block";
-            progressBarFull.style.width = 100 * progress + "%";
-          } else {
-            loadingContainer.style.display = "none";
-          }
+        resolveDataUrl().then((dataUrl) => {
+          config.dataUrl = dataUrl;
+          return createUnityInstance(canvas, config, (progress) => {
+            if (progress < 1) {
+              loadingContainer.style.display = "block";
+              progressBarFull.style.width = 100 * progress + "%";
+            } else {
+              loadingContainer.style.display = "none";
+            }
+          });
         }).then((unityInstance) => {
                 document.querySelector("#unity-fullscreen-button").onclick = () => {
                   unityInstance.SetFullscreen(1);

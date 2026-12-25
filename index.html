@@ -153,6 +153,10 @@
       script.onload = () => {
         const loadingContainer = document.querySelector("#unity-loading-container");
         const progressBarFull = document.querySelector("#unity-progress-bar-full");
+        const progressText = document.createElement("div");
+        progressText.style.cssText = "position:absolute;left:50%;top:calc(50% + 95px);transform:translateX(-50%);width:88vw;max-width:320px;text-align:center;font:13px/1.45 arial,sans-serif;color:#fff;";
+        progressText.textContent = "Loading Arena Strike… the game data is about 200 MB, so the first load can take a few minutes.";
+        loadingContainer.appendChild(progressText);
 
         resolveDataUrl().then((dataUrl) => {
           config.dataUrl = dataUrl;
@@ -160,6 +164,7 @@
             if (progress < 1) {
               loadingContainer.style.display = "block";
               progressBarFull.style.width = 100 * progress + "%";
+              progressText.textContent = "Loading Arena Strike… " + Math.round(progress * 100) + "% — the game data is about 200 MB.";
             } else {
               loadingContainer.style.display = "none";
             }
@@ -168,6 +173,12 @@
                 document.querySelector("#unity-fullscreen-button").onclick = () => {
                   unityInstance.SetFullscreen(1);
                 };
+                // A lost graphics context leaves a blank white canvas with no
+                // explanation, so say what happened and how to recover.
+                canvas.addEventListener("webglcontextlost", function (event) {
+                  event.preventDefault();
+                  unityShowBanner("The game lost its graphics context. Reload the page to restart it.", "error");
+                });
 
               }).catch((message) => {
                 // Show the failure on the page instead of a blocking alert, so a

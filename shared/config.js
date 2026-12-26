@@ -1,0 +1,104 @@
+// Shared game configuration — used by both the Node server and the browser client.
+
+export const TEAM_SIZE = 5;
+export const KILL_TARGET = 50;
+export const MATCH_DURATION = 420;        // seconds
+export const RESPAWN_TIME = 3.0;
+export const QUICK_COUNTDOWN = 8;         // seconds before a quick match starts
+export const TICK_RATE = 30;
+export const SNAP_RATE = 20;
+
+export const PLAYER = {
+  radius: 0.32,
+  height: 1.8,
+  eye: 1.62,
+  step: 0.45,
+  speed: 5.3,
+  sprint: 6.7,
+  adsSpeed: 3.1,
+  jumpVel: 6.6,
+  gravity: 20,
+  maxHp: 100,
+};
+
+export const TEAMS = [
+  { id: 0, key: 'a', name: 'Shadow Ops', color: '#3fa9ff', glow: '#2f8cff', model: 'alpha' },
+  { id: 1, key: 'b', name: 'Ghost Squad', color: '#ff6a4d', glow: '#ff4b2e', model: 'bravo' },
+];
+
+// Weapon balance. Angles in radians, times in seconds.
+export const WEAPONS = {
+  rifle: {
+    id: 'rifle', name: 'M16 Assault Rifle', slot: 'primary', model: 'rifle', sound: 'rifle',
+    desc: 'Automatic, accurate, 30-round magazine. The all-rounder.',
+    dmg: 25, headMult: 1.9, rpm: 720, auto: true, mag: 30, reserve: 150, reload: 2.1,
+    spread: 0.011, adsSpread: 0.0035, moveSpread: 0.022, pellets: 1, range: 140,
+    recoil: 0.0085, recoilYaw: 0.004, zoom: 1.45, kick: 0.045,
+  },
+  shotgun: {
+    id: 'shotgun', name: 'Remington 870', slot: 'primary', model: 'shotgun', sound: 'shotgun',
+    desc: 'Pump-action 12-gauge. Eight pellets, devastating at point-blank.',
+    dmg: 14, headMult: 1.25, rpm: 72, auto: false, mag: 6, reserve: 36, reload: 2.5,
+    spread: 0.055, adsSpread: 0.042, moveSpread: 0.0, pellets: 8, range: 32, falloff: true,
+    recoil: 0.035, recoilYaw: 0.012, zoom: 1.15, kick: 0.13,
+  },
+  sniper: {
+    id: 'sniper', name: 'AWM Sniper', slot: 'primary', model: 'sniper', sound: 'sniper',
+    desc: 'Bolt-action. One shot to the head, huge zoom.',
+    dmg: 92, headMult: 2.2, rpm: 44, auto: false, mag: 5, reserve: 25, reload: 2.8,
+    spread: 0.035, adsSpread: 0.0006, moveSpread: 0.03, pellets: 1, range: 260,
+    recoil: 0.045, recoilYaw: 0.01, zoom: 4.2, kick: 0.16,
+  },
+  rpg: {
+    id: 'rpg', name: 'RPG-7', slot: 'primary', model: 'rpg', sound: 'rpg',
+    desc: 'Rocket launcher. One rocket per life, huge splash damage.',
+    dmg: 0, headMult: 1, rpm: 30, auto: false, mag: 1, reserve: 0, reload: 3.2,
+    spread: 0.004, adsSpread: 0.001, moveSpread: 0.01, pellets: 0, range: 200,
+    recoil: 0.06, recoilYaw: 0.01, zoom: 1.6, kick: 0.2,
+    projectile: 'rocket', aoe: { dmg: 115, radius: 6.0 },
+  },
+  pistol: {
+    id: 'pistol', name: '9mm Pistol', slot: 'secondary', model: 'pistol', sound: 'pistol',
+    desc: 'Sidearm with infinite reserve ammo.',
+    dmg: 24, headMult: 2.0, rpm: 420, auto: false, mag: 12, reserve: Infinity, reload: 1.35,
+    spread: 0.012, adsSpread: 0.004, moveSpread: 0.012, pellets: 1, range: 80,
+    recoil: 0.014, recoilYaw: 0.005, zoom: 1.2, kick: 0.07,
+  },
+  knife: {
+    id: 'knife', name: 'Combat Machete', slot: 'melee', model: 'knife', sound: 'knife',
+    desc: 'Melee. Silent, lethal at close range.',
+    dmg: 60, headMult: 1, rpm: 100, auto: false, mag: 1, reserve: 1, reload: 0,
+    spread: 0, adsSpread: 0, moveSpread: 0, pellets: 0, range: 2.5, melee: true,
+    recoil: 0, recoilYaw: 0, zoom: 1, kick: 0, arc: 0.95, swing: 0.5,
+  },
+  grenade: {
+    id: 'grenade', name: 'M69 Frag', slot: 'throw', model: 'grenade', sound: 'explode',
+    desc: 'Lobbed fragmentation grenade. Fuse 2.6 s.',
+    dmg: 0, headMult: 1, rpm: 60, auto: false, mag: 1, reserve: 1, reload: 0,
+    spread: 0, adsSpread: 0, moveSpread: 0, pellets: 0, range: 0,
+    recoil: 0, recoilYaw: 0, zoom: 1, kick: 0.05,
+    aoe: { dmg: 115, radius: 7.0 }, fuse: 2.6, throwSpeed: 15.5, nades: 2,
+  },
+};
+
+// Slots for the 3 quick-select keys: [primary, secondary, melee]
+export const DEFAULT_NADES = 2;
+export const PRIMARY_IDS = ['rifle', 'shotgun', 'sniper', 'rpg'];
+
+export function weaponSlots(primaryId) {
+  return [primaryId || 'rifle', 'pistol', 'knife'];
+}
+export function magSize(id) { return WEAPONS[id].mag; }
+
+// server-side bot names
+export const BOT_NAMES = [
+  'Viper', 'Reaper', 'Ghost', 'Falcon', 'Blaze', 'Kodiak', 'Raven', 'Havoc', 'Talon', 'Cobra',
+  'Onyx', 'Nova', 'Slate', 'Rogue', 'Frost', 'Ember', 'Ranger', 'Bishop', 'Duke', 'Ace',
+];
+
+export const MAP_ORDER = ['snow_fort', 'old_town', 'desert_arena'];
+export const MAPS = {
+  snow_fort: { name: 'Snow Fort', desc: 'Snowbound fort with a walled courtyard and four brick strongholds.' },
+  old_town: { name: 'Old Town', desc: 'A dusty Middle-Eastern town arena with rooftops, stalls and long sightlines.' },
+  desert_arena: { name: 'Desert Duel', desc: 'A compact desert arena with a raised cross-shaped platform.' },
+};

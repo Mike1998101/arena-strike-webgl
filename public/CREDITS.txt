@@ -1,0 +1,40 @@
+ARENA STRIKE — CREDITS
+
+Game code (server, client, simulation, tools): original work for Arena Strike.
+
+3D MODELS — Sketchfab, CC Attribution 4.0
+- M16 Assault Rifle — SpatialNeglect (jeandiz)
+  https://sketchfab.com/3d-models/none-339d0f7b21024387853dd926a5d51b50
+- Remington 870 Shotgun — Andrei Milin (milinam2002)
+  https://sketchfab.com/3d-models/none-6db0ad4764d14eee8f063eea3600071b
+- Sniper Rifle (AWM) — Hiago Tadeu (HiagoTadeu)
+  https://sketchfab.com/3d-models/sniper-rifle-53c25fd058e6468693f9227c6cae8686
+- RPG Rocket Launcher — iedalton
+  https://sketchfab.com/3d-models/rpg-rocket-launcher-bea0e85038e14d4599f11a3e062e40bd
+- 9mm Pistol — TORI106
+  https://sketchfab.com/3d-models/9mm-pistol-43bc09f5aace4346a8a2b6e1580fc03f
+- Halo UNSC Machete — Aegis_Wolf
+  https://sketchfab.com/3d-models/none-c4e4bdd872774604980e6269c5f56667
+- M69 Frag Grenade — Riley Lewand (rileylewandowski)
+  https://sketchfab.com/3d-models/none-e94d90f68bdb4fd68d7a0aac6d9c5dd0
+- Soldier (Team Alpha) — rsgamershah88
+  https://sketchfab.com/3d-models/soldier-99c66e1ff37a4c1b889665acf6803caa
+- German KSK operator - rigged (Team Bravo) — 42manako
+  https://sketchfab.com/3d-models/german-ksk-operator-rigged-110daf3d1884412989e41dc95866c579
+- Snow Arena TDM Shooting Map — 00amza
+  https://sketchfab.com/3d-models/snow-arena-tdm-shooting-map-f97cf4d37f594e8880a7ec0d44d8ba9c
+- Town Arena TDM Shooting Map — 00amza
+  https://sketchfab.com/3d-models/town-arena-tdm-shooting-map-0bff6d8e0c244642bd254ba967ccbe2d
+- Desert Arena Environment - Low Poly Game Asset — PolyNeast
+  https://sketchfab.com/3d-models/desert-arena-environment-low-poly-game-asset-0a1aa381820e4e3e978a969c3110cefa
+Changes: textures re-encoded to WebP, meshes merged/simplified, characters rescaled to ~1.82 m.
+License: https://creativecommons.org/licenses/by/4.0/
+
+AUDIO — Unity FPS Sample (CC-BY)
+Sound effects and music from https://github.com/Unity-Technologies/FPSSample (Assets/Audio), converted to MP3.
+
+ENGINE & LIBRARIES
+three.js r188 (MIT) — https://threejs.org
+ws for Node.js (MIT) — https://github.com/websockets/ws
+
+Full details: CREDITS.md in the repository.

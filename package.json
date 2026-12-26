@@ -1,0 +1,19 @@
+{
+  "name": "arena-strike",
+  "version": "1.0.0",
+  "description": "Arena Strike — online 5v5 browser FPS (bots fill teams) built with Three.js and a Node WebSocket server",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "test": "node tests/sim.mjs",
+    "test:ws": "node tests/ws-test.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

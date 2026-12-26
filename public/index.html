@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0e14">
+  <title>Arena Strike — Online 5v5 FPS</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230a0e14'/%3E%3Cpath d='M32 8l20 9v15c0 12-8 20-20 24C20 52 12 44 12 32V17z' fill='%23ff8a2a'/%3E%3Cpath d='M32 19v20M24 29h16' stroke='%230a0e14' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <canvas id="gl"></canvas>
+
+  <!-- ============================== IN-GAME HUD ============================== -->
+  <div id="hud" class="hidden">
+    <div id="vignette"></div>
+    <div id="lowhp"></div>
+
+    <div id="topbar">
+      <div class="team ta"><span class="tname">SHADOW OPS</span><b id="scoreA">0</b></div>
+      <div class="mid">
+        <div id="timer">7:00</div>
+        <div id="goal">FIRST TO 50</div>
+      </div>
+      <div class="team tb"><b id="scoreB">0</b><span class="tname">GHOST SQUAD</span></div>
+    </div>
+
+    <div id="killfeed"></div>
+
+    <div id="crosshair">
+      <i class="l t"></i><i class="l b"></i><i class="l lft"></i><i class="l rgt"></i>
+      <i class="dot"></i>
+    </div>
+    <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
+    <div id="dmgPop"></div>
+    <div id="dmgArcs"></div>
+    <div id="reloadBar" class="hidden"><span>RELOADING</span><i></i></div>
+
+    <div id="scope" class="hidden">
+      <div class="scope-hole"></div>
+      <div class="scope-h"></div>
+      <div class="scope-v"></div>
+      <div class="scope-dot"></div>
+    </div>
+
+    <div id="banner"></div>
+    <div id="toast"></div>
+
+    <div id="healthBox">
+      <div class="hp-label"><span class="cross">✚</span> <b id="hpNum">100</b></div>
+      <div class="hp-bar"><i id="hpFill"></i></div>
+    </div>
+
+    <div id="weaponBox">
+      <div id="weaponName">M16 ASSAULT RIFLE</div>
+      <div id="ammoRow"><b id="ammoMag">30</b><span>/</span><span id="ammoRes">150</span></div>
+      <div id="slots">
+        <div class="slot" data-slot="0"><kbd>1</kbd><span id="slot0">M16</span></div>
+        <div class="slot" data-slot="1"><kbd>2</kbd><span id="slot1">9MM</span></div>
+        <div class="slot" data-slot="2"><kbd>3</kbd><span id="slot2">MACHETE</span></div>
+        <div class="slot nade"><kbd>G</kbd><span id="slotNade">×2</span></div>
+      </div>
+    </div>
+
+    <div id="topright">
+      <div id="ping">— ms</div>
+      <div id="sbHint">TAB · SCORES</div>
+    </div>
+
+    <div id="respawn" class="hidden">
+      <div class="r-title">ELIMINATED</div>
+      <div class="r-by" id="respawnBy">—</div>
+      <div class="r-tip" id="respawnTimer">Respawning in 3.0</div>
+    </div>
+
+    <div id="clickToPlay" class="hidden">
+      <div class="ctp-card">
+        <div class="ctp-title">CLICK TO DEPLOY</div>
+        <div class="ctp-sub">Mouse &amp; keyboard are captured for aiming · press <kbd>ESC</kbd> to pause</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================== SCOREBOARD ============================== -->
+  <div id="scoreboard" class="hidden">
+    <div class="sb-card">
+      <div class="sb-head">
+        <div class="sb-team ta"><span>SHADOW OPS</span><b id="sbScoreA">0</b></div>
+        <div class="sb-mid"><div id="sbTimer">7:00</div><div id="sbMode">TEAM DEATHMATCH · FIRST TO 50</div></div>
+        <div class="sb-team tb"><b id="sbScoreB">0</b><span>GHOST SQUAD</span></div>
+      </div>
+      <div class="sb-cols"><div class="sb-table" id="sbA"></div><div class="sb-table" id="sbB"></div></div>
+    </div>
+  </div>
+
+  <!-- ============================== MOBILE CONTROLS ============================== -->
+  <div id="mobile" class="hidden">
+    <div id="lookZone"></div>
+    <div id="stickZone">
+      <div id="stickBase"><div id="stickKnob"></div></div>
+    </div>
+    <div id="touchBtns">
+      <button class="tb fire" data-act="fire">FIRE</button>
+      <button class="tb ads" data-act="ads">AIM</button>
+      <button class="tb" data-act="reload">RELOAD</button>
+      <button class="tb" data-act="jump">JUMP</button>
+      <button class="tb" data-act="nade">FRAG</button>
+      <button class="tb" data-act="knife">KNIFE</button>
+      <button class="tb sm" data-act="swap">SWAP</button>
+      <button class="tb sm" data-act="scores">SCORES</button>
+      <button class="tb sm" data-act="pause">II</button>
+    </div>
+    <div id="touchMsg">Drag right side to look</div>
+  </div>
+
+  <!-- ============================== PAUSE ============================== -->
+  <div id="pause" class="overlay hidden">
+    <div class="card narrow">
+      <div class="kicker" id="pauseKicker">PAUSED</div>
+      <h2 id="pauseTitle">Take a breath.</h2>
+      <p class="muted" id="pauseText">Click anywhere to jump back into the fight.</p>
+      <button id="btnResume" class="btn primary big">RESUME</button>
+      <button id="btnLeavePause" class="btn ghost">LEAVE MATCH</button>
+    </div>
+  </div>
+
+  <!-- ============================== MAIN MENU ============================== -->
+  <div id="menu" class="overlay">
+    <div class="menu-wrap">
+      <div class="brand">
+        <div class="brand-mark"><span>ARENA</span><b>STRIKE</b></div>
+        <div class="brand-sub">ONLINE 5v5 TEAM DEATHMATCH · BOTS FILL EVERY EMPTY SLOT</div>
+      </div>
+
+      <div class="menu-grid">
+        <div class="card">
+          <div class="kicker">CALLSIGN</div>
+          <input id="nameInput" class="input" maxlength="14" placeholder="Your name" autocomplete="off" spellcheck="false">
+          <div class="kicker mt">CHOOSE YOUR PRIMARY</div>
+          <div id="loadout" class="loadout"></div>
+        </div>
+
+        <div class="card">
+          <div class="kicker">DEPLOY</div>
+          <button id="btnQuick" class="btn primary big">
+            <span class="btn-main">QUICK MATCH</span>
+            <span class="btn-sub">Join the open lobby · bots fill both teams</span>
+          </button>
+          <div class="row gap">
+            <button id="btnCreate" class="btn">CREATE ROOM</button>
+          </div>
+          <div class="join-row">
+            <input id="joinCode" class="input code" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false">
+            <button id="btnJoin" class="btn">JOIN ROOM</button>
+          </div>
+          <div class="status" id="netStatus">Connecting…</div>
+          <div class="menu-actions">
+            <button id="btnMuteMenu" class="btn tiny">SOUND: ON</button>
+            <button id="btnCredits" class="btn tiny">CREDITS</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="help">
+        <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · <kbd>SHIFT</kbd> sprint · <kbd>SPACE</kbd> jump</div>
+        <div><kbd>LMB</kbd> fire · <kbd>RMB</kbd> aim · <kbd>R</kbd> reload · <kbd>G</kbd> frag · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> weapons · <kbd>TAB</kbd> scores · <kbd>M</kbd> mute</div>
+        <div class="touch-help">Touch: left stick moves · drag the right side to look · FIRE / AIM / RELOAD / FRAG buttons</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================== LOBBY ============================== -->
+  <div id="lobby" class="overlay hidden">
+    <div class="card lobby-card">
+      <div class="lobby-head">
+        <div>
+          <div class="kicker" id="lobbyMode">QUICK MATCH</div>
+          <h2 id="lobbyMap">Snow Fort</h2>
+          <p class="muted" id="lobbyMapDesc"></p>
+        </div>
+        <div class="lobby-count" id="lobbyCount">
+          <div class="count-num" id="lobbyCountNum">8</div>
+          <div class="count-lbl" id="lobbyCountLbl">STARTING IN</div>
+        </div>
+      </div>
+
+      <div id="roomCodeBox" class="roomcode hidden">
+        <div class="kicker">ROOM CODE — SHARE IT WITH FRIENDS</div>
+        <div class="code-row"><b id="roomCode">ABCD</b><button id="btnCopy" class="btn tiny">COPY INVITE LINK</button></div>
+      </div>
+
+      <div class="lobby-grid">
+        <div>
+          <div class="kicker">SHADOW OPS <span class="tc ta">BLUE</span></div>
+          <div id="lobbyTeamA" class="teamlist"></div>
+        </div>
+        <div>
+          <div class="kicker">GHOST SQUAD <span class="tc tb">RED</span></div>
+          <div id="lobbyTeamB" class="teamlist"></div>
+        </div>
+      </div>
+
+      <div id="mapPicker" class="map-picker hidden">
+        <div class="kicker">MAP <span class="muted" id="mapHint">(host picks)</span></div>
+        <div id="mapButtons" class="map-buttons"></div>
+      </div>
+
+      <div class="kicker mt">YOUR PRIMARY <span class="muted">(click to change before the match starts)</span></div>
+      <div id="lobbyLoadout" class="loadout compact"></div>
+
+      <div class="lobby-foot">
+        <button id="btnStart" class="btn primary big hidden">START MATCH</button>
+        <button id="btnLeave" class="btn ghost">LEAVE</button>
+      </div>
+      <div class="status" id="lobbyStatus"></div>
+    </div>
+  </div>
+
+  <!-- ============================== END SCREEN ============================== -->
+  <div id="end" class="overlay hidden">
+    <div class="card end-card">
+      <div class="kicker" id="endKicker">MATCH COMPLETE</div>
+      <h1 id="endTitle">VICTORY</h1>
+      <div class="end-score"><span class="ta" id="endA">0</span><i>:</i><span class="tb" id="endB">0</span></div>
+      <div class="muted" id="endReason"></div>
+      <div class="end-cols">
+        <div>
+          <div class="kicker tc ta">SHADOW OPS</div>
+          <div class="sbtable" id="endTeamA"></div>
+        </div>
+        <div>
+          <div class="kicker tc tb">GHOST SQUAD</div>
+          <div class="sbtable" id="endTeamB"></div>
+        </div>
+      </div>
+      <div class="end-foot">
+        <div id="endNext" class="muted"></div>
+        <div class="row gap">
+          <button id="btnAgain" class="btn primary">PLAY AGAIN</button>
+          <button id="btnMenuEnd" class="btn ghost">MAIN MENU</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================== LOADING ============================== -->
+  <div id="loading" class="overlay hidden">
+    <div class="load-box">
+      <div class="spinner"></div>
+      <div id="loadingText">DEPLOYING…</div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

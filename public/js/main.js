@@ -1,6 +1,8 @@
 // Arena Strike — browser client: networking, input, prediction, HUD, UI.
 import {
-  WEAPONS, PLAYER, TEAMS, PRIMARY_IDS, MAPS, MATCH_DURATION, RESPAWN_TIME, DEFAULT_NADES, weaponSlots, KILL_TARGET,
+  WEAPONS, PLAYER, TEAMS, MAPS, MAP_ORDER, MATCH_DURATION, RESPAWN_TIME, DEFAULT_NADES, DEFAULT_SMOKES,
+  SLOT_IDS, PISTOL_SLOT, KNIFE_SLOT, KILL_TARGET, COSTUMES, COSTUME_GROUPS, DEFAULT_COSTUME,
+  HEADGEAR, DEFAULT_HEADGEAR,
 } from '/shared/config.js';
 import { MapGrid } from '/shared/maps.js';
 import { movePlayer } from '/shared/move.js';
@@ -16,31 +18,34 @@ const qs = new URLSearchParams(location.search);
 const isTouch = qs.get('touch') === '1' || (matchMedia('(pointer: coarse)').matches && matchMedia('(hover: none)').matches);
 if (isTouch) document.body.classList.add('touch');
 
-const WTAG = { rifle: 'AUTO · 30 RDS', shotgun: 'PUMP · 8 PELLETS', sniper: 'BOLT · 5 RDS', rpg: 'ROCKET · 1', pistol: 'SEMI · 12 RDS', knife: 'MELEE', grenade: 'FRAG' };
-const WSHORT = { rifle: 'M16', shotgun: '870', sniper: 'AWM', rpg: 'RPG', pistol: '9MM', knife: 'MACHETE', grenade: 'FRAG' };
-const WKILL = { rifle: 'M16', shotgun: 'REMINGTON 870', sniper: 'AWM', rpg: 'RPG-7', pistol: '9MM', knife: 'MACHETE', grenade: 'FRAG GRENADE' };
+const WTAG = { rifle: 'AUTO · 30 RDS', shotgun: 'PUMP · 8 PELLETS', sniper: 'BOLT · 5 RDS', rpg: 'ROCKET · 1', pistol: 'SEMI · 12 RDS', knife: 'MELEE', grenade: 'FRAG', smoke: 'TEAR GAS' };
+const WSHORT = { rifle: 'M16', shotgun: '870', sniper: 'AWM', rpg: 'RPG', pistol: '9MM', knife: 'MACHETE', grenade: 'FRAG', smoke: 'TEAR GAS' };
+const WKILL = { rifle: 'M16', shotgun: 'REMINGTON 870', sniper: 'AWM', rpg: 'RPG-7', pistol: '9MM', knife: 'MACHETE', grenade: 'FRAG GRENADE', smoke: 'TEAR GAS' };
 const NADE_MAX = DEFAULT_NADES;
+const SMOKE_MAX = DEFAULT_SMOKES;
+const SLOT_KEYS = ['1', '2', '3', '4', '5', '6'];
 
 // ------------------------------------------------------------------ state
 const S = {
-  ws: null, connected: false, id: 0, name: '', primary: 'rifle',
+  ws: null, connected: false, id: 0, name: '',
+  costume: DEFAULT_COSTUME, headgear: DEFAULT_HEADGEAR, mapChoice: MAP_ORDER[0], aimAssist: true,
   screen: 'menu', room: null, roomCode: '', pendingRoomJoin: qs.get('room') ? qs.get('room').toUpperCase() : null,
   inMatch: false, matchReady: false, matchSeq: 0, endShown: false, endData: null, nextMatchAt: 0,
   mapId: '', grid: null, mapData: null, grids: null,
   roster: new Map(), myMeta: null, myTeam: 0, you: null,
   scores: [0, 0], rem: MATCH_DURATION, countdown: 3, matchStartAt: 0, unlocked: false, unlockedAt: 0, elapsed: 0,
-  slots: weaponSlots('rifle'), wantSlot: 0, curSlot: 0, ammo: 0, hp: 100, nades: NADE_MAX, alive: true, flags: 0,
+  slots: SLOT_IDS.slice(), wantSlot: 0, curSlot: 0, ammo: 0, hp: 100, nades: NADE_MAX, smokes: SMOKE_MAX, alive: true, flags: 0,
   reloadEnd: 0, reloadDur: 1, deathAt: 0, deathInfo: null,
   ping: 0, lastPingSent: 0, lastSnapAt: 0, localFireAt: 0,
   paused: false, sbOpen: false, sbBuiltAt: 0, everLocked: false,
   bobT: 0, footAcc: 0, inpAcc: 0.02, localMoving: 0,
-  loadoutTarget: 'menu', // where loadout cards were clicked last
+  smokeList: [], gas: 0, gasImmune: false, seesSmoke: false, aimTargetId: 0,
 };
 const local = { x: 0, y: 0, z: 0, vy: 0, grounded: true, yaw: 0, pitch: 0 };
 
 // ------------------------------------------------------------------ input state
 const keys = new Set();
-const input = { firing: false, ads: false, touchAds: false, fireEdge: false, jump: false, reload: false, nade: false };
+const input = { firing: false, ads: false, touchAds: false, fireEdge: false, jump: false, reload: false, nade: false, smoke: false };
 const stick = { id: null, x: 0, y: 0 };
 let lookPointer = null, lookLX = 0, lookLY = 0;
 
@@ -79,35 +84,117 @@ function toast(text, ms = 2600) {
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
 }
 
-// ------------------------------------------------------------------ loadout cards
-function statBars(w) {
-  if (w.id === 'knife') return [['MELEE', 0.9], ['SPEED', 0.95], ['RANGE', 0.12]];
-  const perHit = w.aoe ? w.aoe.dmg : w.dmg * (w.pellets || 1);
-  const power = clamp(perHit / (w.pellets > 1 ? 58 : 100), 0.1, 1);
-  const rate = clamp((w.rpm || 60) / 720, 0.08, 1);
-  const range = clamp((w.range || 10) / 140, 0.12, 1);
-  return [['POWER', power], ['RATE', rate], ['RANGE', range]];
+// ------------------------------------------------------------------ map / character / headgear pickers
+function costumeById(id) { return COSTUMES.find(c => c.id === id) || COSTUMES[0]; }
+function headgearById(id) { return HEADGEAR.find(h => h.id === id) || HEADGEAR[0]; }
+function mapMeta(id) { return MAPS[id] || { name: id, tag: '', tone: ['#2c3542', '#141a22'], desc: '' }; }
+function persistLook() {
+  try {
+    localStorage.setItem('as_costume', S.costume);
+    localStorage.setItem('as_headgear', S.headgear);
+    localStorage.setItem('as_map', S.mapChoice);
+    localStorage.setItem('as_aim', S.aimAssist ? '1' : '0');
+  } catch { /* ignore */ }
 }
-function renderLoadout(elId, compact) {
-  const el = $(elId); if (!el) return;
-  el.classList.toggle('compact', !!compact);
-  el.innerHTML = PRIMARY_IDS.map(id => {
-    const w = WEAPONS[id];
-    const bars = compact ? '' : `<div class="wstats">${statBars(w).map(([n, v]) => `<span>${n}</span><i><b style="width:${Math.round(v * 100)}%"></b></i>`).join('')}</div>`;
-    return `<button class="wcard ${S.primary === id ? 'sel' : ''}" data-w="${id}">
-      <div class="wname"><span>${esc(w.name)}</span><span class="wtag">${WTAG[id] || ''}</span></div>
-      <div class="wdesc">${esc(w.desc)}</div>${bars}</button>`;
+function sendLook() { send({ t: 'look', costume: S.costume, headgear: S.headgear }); }
+
+function mapButtonsHTML(current) {
+  return MAP_ORDER.map(id => {
+    const m = mapMeta(id);
+    return `<button class="pick map ${current === id ? 'sel' : ''}" data-map="${id}" style="--c1:${m.tone[0]};--c2:${m.tone[1]}">
+      <span class="swatch"></span>
+      <span class="pk-txt"><b>${esc(m.name)}</b><i>${esc(m.tag || '')}</i></span>
+      <span class="radio"></span></button>`;
   }).join('');
-  el.querySelectorAll('.wcard').forEach(btn => btn.addEventListener('click', () => pickPrimary(btn.dataset.w)));
 }
-function pickPrimary(id) {
-  if (!WEAPONS[id] || WEAPONS[id].slot !== 'primary') return;
-  S.primary = id;
-  try { localStorage.setItem('as_primary', id); } catch { /* ignore */ }
-  renderLoadout('loadout', false);
-  renderLoadout('lobbyLoadout', true);
-  if (S.room && S.room.state !== 'playing' && S.room.state !== 'ended') send({ t: 'primary', primary: id });
-  send({ t: 'hello', name: S.name, primary: id });
+
+function renderMapPickers() {
+  for (const [elId, current, mode] of [['menuMaps', S.mapChoice, 'menu'], ['lobbyMaps', S.room ? S.room.map : S.mapChoice, 'lobby']]) {
+    const el = $(elId); if (!el) continue;
+    el.innerHTML = mapButtonsHTML(current);
+    el.querySelectorAll('button[data-map]').forEach(b => b.addEventListener('click', () => {
+      if (mode === 'menu') pickMap(b.dataset.map);
+      else {
+        const r = S.room;
+        if (r && r.mode === 'custom' && r.hostId === S.id && r.state !== 'playing') send({ t: 'map', map: b.dataset.map });
+      }
+    }));
+  }
+  const md = $('mapDesc');
+  if (md) {
+    const m = mapMeta(S.mapChoice);
+    md.innerHTML = `<b>${esc(m.name)}</b> · ${esc(m.tag || '')}<br><span>${esc(m.desc || '')}</span>`;
+  }
+}
+
+function renderCostumePickers() {
+  const ids = ['menuCostume', 'lobbyCostume'];
+  for (const elId of ids) {
+    const el = $(elId); if (!el) continue;
+    let html = '';
+    for (const group of COSTUME_GROUPS) {
+      const items = COSTUMES.filter(c => c.group === group);
+      if (!items.length) continue;
+      html += `<div class="pick-group">${esc(group)}</div><div class="pick-grid">` + items.map(c => {
+        const t = c.tint || '#8a94a3';
+        return `<button class="pick char ${S.costume === c.id ? 'sel' : ''}" data-costume="${c.id}">
+          <span class="swatch" style="--c1:${t};--c2:#1a2029"></span>
+          <span class="pk-txt"><b>${esc(c.name)}</b><i>${esc(c.group)}</i></span><span class="radio"></span></button>`;
+      }).join('') + '</div>';
+    }
+    el.innerHTML = html;
+    el.querySelectorAll('button[data-costume]').forEach(b => b.addEventListener('click', () => pickCostume(b.dataset.costume)));
+  }
+  const cd = $('costumeDesc');
+  if (cd) { const c = costumeById(S.costume); cd.innerHTML = `<b>${esc(c.name)}</b> — ${esc(c.desc || '')}`; }
+}
+
+function renderHeadgearPickers() {
+  for (const elId of ['menuHeadgear', 'lobbyHeadgear']) {
+    const el = $(elId); if (!el) continue;
+    el.innerHTML = HEADGEAR.map(h => `<button class="pick hg ${S.headgear === h.id ? 'sel' : ''}" data-headgear="${h.id}">
+      <span class="pk-txt"><b>${esc(h.name)}</b><i>${esc(h.short)}</i></span><span class="radio"></span></button>`).join('');
+    el.querySelectorAll('button[data-headgear]').forEach(b => b.addEventListener('click', () => pickHeadgear(b.dataset.headgear)));
+  }
+  const hd = $('headgearDesc');
+  if (hd) { const h = headgearById(S.headgear); hd.innerHTML = `<b>${esc(h.name)}</b> — ${esc(h.desc || '')}`; }
+}
+
+function renderAimUI() {
+  const label = 'AIM: ' + (S.aimAssist ? 'ON' : 'OFF');
+  const mb = $('btnAimMenu'); if (mb) { mb.textContent = label; mb.classList.toggle('on', S.aimAssist); }
+  const gb = $('btnAimToggle'); if (gb) { gb.textContent = label; gb.classList.toggle('on', S.aimAssist); }
+}
+
+function renderLookPickers() {
+  renderMapPickers();
+  renderCostumePickers();
+  renderHeadgearPickers();
+  renderAimUI();
+}
+
+function pickCostume(id) {
+  if (!COSTUMES.some(c => c.id === id)) return;
+  S.costume = id; persistLook(); renderCostumePickers();
+  if (S.room && S.room.state !== 'playing' && S.room.state !== 'ended') sendLook();
+}
+function pickHeadgear(id) {
+  if (!HEADGEAR.some(h => h.id === id)) return;
+  S.headgear = id; persistLook(); renderHeadgearPickers();
+  if (S.room && S.room.state !== 'playing' && S.room.state !== 'ended') sendLook();
+}
+function pickMap(id, opts = {}) {
+  if (!MAPS[id]) return;
+  S.mapChoice = id; persistLook();
+  if (opts.keepLobby) return;
+  renderMapPickers();
+  if (S.room && S.room.mode === 'custom' && S.room.hostId === S.id && S.room.state !== 'playing') send({ t: 'map', map: id });
+  preloadMap(id);
+}
+function toggleAimAssist(force) {
+  S.aimAssist = typeof force === 'boolean' ? force : !S.aimAssist;
+  persistLook(); renderAimUI();
+  if (S.screen === 'game') toast('AIM ASSIST · ' + (S.aimAssist ? 'ON' : 'OFF'), 1200);
 }
 
 // ------------------------------------------------------------------ screens
@@ -156,8 +243,8 @@ function connect() {
   catch { reconnectTimer = setTimeout(connect, 2000); return; }
   S.ws.onopen = () => {
     reconnectDelay = 600;
-    send({ t: 'hello', name: S.name, primary: S.primary });
-    setStatus('Connected. Pick a loadout and deploy.', 'ok');
+    send({ t: 'hello', name: S.name, costume: S.costume, headgear: S.headgear });
+    setStatus('Connected. Pick a map, character and session.', 'ok');
   };
   S.ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } onMsg(m); };
   S.ws.onclose = () => onDisconnect();
@@ -178,9 +265,9 @@ function onMsg(m) {
   switch (m.t) {
     case 'welcome':
       S.connected = true; S.id = m.id;
-      if (S.pendingRoomJoin) { const c = S.pendingRoomJoin; S.pendingRoomJoin = null; send({ t: 'join', code: c, name: S.name, primary: S.primary }); }
+      if (S.pendingRoomJoin) { const c = S.pendingRoomJoin; S.pendingRoomJoin = null; send({ t: 'join', code: c, name: S.name, costume: S.costume, headgear: S.headgear }); }
       break;
-    case 'helloOk': S.name = m.name; S.primary = m.primary; break;
+    case 'helloOk': S.name = m.name; if (m.costume) S.costume = m.costume; if (m.headgear) S.headgear = m.headgear; break;
     case 'room': onRoom(m); break;
     case 'roomCode': S.roomCode = m.code; updateRoomCodeUI(); if (S.room) { S.room.code = m.code; } break;
     case 'matchStart': onMatchStart(m); break;
@@ -203,20 +290,20 @@ function startQuick() {
   if (!S.connected) { setStatus('Not connected yet — try again in a second.', 'err'); return; }
   S.name = cleanName($('nameInput').value); $('nameInput').value = S.name;
   setStatus('Finding a match…');
-  send({ t: 'quick', name: S.name, primary: S.primary });
+  send({ t: 'quick', name: S.name, costume: S.costume, headgear: S.headgear, map: S.mapChoice });
 }
 function createRoom() {
   if (!S.connected) { setStatus('Not connected yet — try again in a second.', 'err'); return; }
   S.name = cleanName($('nameInput').value); $('nameInput').value = S.name;
-  send({ t: 'create', name: S.name, primary: S.primary });
+  send({ t: 'create', name: S.name, costume: S.costume, headgear: S.headgear, map: S.mapChoice });
 }
 function joinRoom() {
   if (!S.connected) { setStatus('Not connected yet — try again in a second.', 'err'); return; }
   const code = $('joinCode').value.trim().toUpperCase();
-  if (code.length < 4) { setStatus('Enter the 4-character room code.', 'err'); return; }
+  if (code.length < 4) { setStatus('Enter the 4-character session code.', 'err'); return; }
   S.name = cleanName($('nameInput').value); $('nameInput').value = S.name;
   setStatus('Joining ' + code + '…');
-  send({ t: 'join', code, name: S.name, primary: S.primary });
+  send({ t: 'join', code, name: S.name, costume: S.costume, headgear: S.headgear });
 }
 function cleanName(v) {
   v = String(v || '').replace(/[<>\u0000-\u001f]/g, '').trim().slice(0, 14);
@@ -226,11 +313,11 @@ function saveName() { try { localStorage.setItem('as_name', S.name); } catch { /
 function leaveRoom() {
   send({ t: 'leave' });
   S.room = null; S.roomCode = ''; S.inMatch = false; S.matchReady = false;
-  r3d.clearPlayers(); r3d.clearProjectiles(); r3d.vroot.visible = false;
+  r3d.clearPlayers(); r3d.clearProjectiles(); r3d.clearSmokes(); r3d.vroot.visible = false;
   clearRoomFromUrl();
   showLoading(false);
   setScreen('menu');
-  setStatus('Ready. Pick a loadout and deploy.', 'ok');
+  setStatus('Ready. Pick a map and character, then deploy.', 'ok');
 }
 function clearRoomFromUrl() {
   try { if (qs.has('room')) { const u = new URL(location.href); u.searchParams.delete('room'); history.replaceState(null, '', u.pathname + u.search + u.hash); } } catch { /* ignore */ }
@@ -271,10 +358,10 @@ function onRoom(m) {
 
 function teamRow(p, isHost, ta) {
   const me = p.id === S.id;
-  const w = WEAPONS[p.primary];
+  const c = costumeById(p.costume), h = headgearById(p.headgear);
   return `<div class="trow ${ta ? 'ta' : 'tb'} ${me ? 'me' : ''}">
     <span>${esc(p.name)}</span>${me ? '<span class="you">YOU</span>' : ''}${isHost ? '<span class="host">HOST</span>' : ''}
-    <span class="wpn">${esc(w ? (WSHORT[p.primary] || '') : '')}</span></div>`;
+    <span class="wpn">${esc(c.name)}${h.id !== 'none' ? ' · ' + esc(h.short) : ''}</span></div>`;
 }
 function teamListHTML(players, team, hostId) {
   const mine = players.filter(p => p.team === team);
@@ -312,20 +399,21 @@ function renderLobby() {
   }
   if (r.state !== 'playing') S.lobbyWaitMsg = false;
 
-  // map picker (custom)
+  // map picker — custom rooms: the host picks the battlefield for the whole squad
   const mp = $('mapPicker');
   if (custom) {
     mp.classList.remove('hidden');
     const isHost = r.hostId === S.id;
     $('mapHint').textContent = isHost ? '(you pick — click a map)' : '(host picks)';
-    $('mapButtons').innerHTML = (r.maps || Object.keys(MAPS)).map(id => `<button class="btn ${r.map === id ? 'sel' : ''}" data-map="${id}" ${isHost && r.state !== 'playing' ? '' : 'disabled'}>${esc((MAPS[id] || { name: id }).name)}</button>`).join('');
+    $('mapButtons').innerHTML = mapButtonsHTML(r.map);
     $('mapButtons').querySelectorAll('button[data-map]').forEach(b => b.addEventListener('click', () => {
-      if (b.disabled) return; send({ t: 'map', map: b.dataset.map });
+      if (isHost && r.state !== 'playing') send({ t: 'map', map: b.dataset.map });
     }));
   } else mp.classList.add('hidden');
 
-  // loadout
-  renderLoadout('lobbyLoadout', true);
+  // character + headgear (mirrors the main menu, sent live to the room)
+  renderCostumePickers();
+  renderHeadgearPickers();
 
   // buttons
   const startBtn = $('btnStart'), leaveBtn = $('btnLeave');
@@ -366,7 +454,11 @@ function onYou(m) {
   S.myTeam = m.team; S.countdown = m.countdown ?? 3;
   local.x = m.x; local.y = m.y; local.z = m.z; local.vy = 0; local.grounded = true;
   local.yaw = m.yaw; local.pitch = 0;
-  S.alive = true; S.hp = PLAYER.maxHp; S.deathAt = 0; S.deathInfo = null; S.wantSlot = 0; S.curSlot = 0; S.reloadEnd = 0; S.nades = NADE_MAX;
+  const si = Number.isInteger(m.slot) ? m.slot : Math.max(0, SLOT_IDS.indexOf(m.primary));
+  S.alive = true; S.hp = PLAYER.maxHp; S.deathAt = 0; S.deathInfo = null; S.wantSlot = si; S.curSlot = si; S.reloadEnd = 0;
+  S.nades = NADE_MAX; S.smokes = SMOKE_MAX; S.ammo = WEAPONS[S.slots[si]] ? WEAPONS[S.slots[si]].mag : 0;
+  if (m.costume) S.costume = costumeById(m.costume).id;
+  if (m.headgear) S.headgear = headgearById(m.headgear).id;
   $('respawn').classList.add('hidden');
 }
 
@@ -378,11 +470,13 @@ async function onMatchStart(m) {
   S.myMeta = S.roster.get(S.id);
   if (!S.myMeta) { console.warn('no slot in match'); return; }
   S.myTeam = S.myMeta.team;
-  S.slots = weaponSlots(S.myMeta.primary);
+  S.slots = S.myMeta.slots && S.myMeta.slots.length ? S.myMeta.slots.slice() : SLOT_IDS.slice();
+  const startSlot = Number.isInteger(S.myMeta.startSlot) ? clamp(S.myMeta.startSlot, 0, S.slots.length - 1) : 0;
   S.scores = [0, 0]; S.rem = m.duration; S.matchMeta = m;
-  S.alive = true; S.hp = PLAYER.maxHp; S.ammo = WEAPONS[S.slots[0]].mag; S.wantSlot = 0; S.curSlot = 0;
-  S.reloadEnd = 0; S.nades = NADE_MAX; S.deathAt = 0; S.deathInfo = null; S.localMoving = 0; S.bobT = 0; S.footAcc = 0;
-  input.firing = false; input.ads = false; input.touchAds = false; input.fireEdge = false; input.jump = false; input.reload = false; input.nade = false;
+  S.alive = true; S.hp = PLAYER.maxHp; S.ammo = WEAPONS[S.slots[startSlot]].mag; S.wantSlot = startSlot; S.curSlot = startSlot;
+  S.reloadEnd = 0; S.nades = NADE_MAX; S.smokes = SMOKE_MAX; S.deathAt = 0; S.deathInfo = null; S.localMoving = 0; S.bobT = 0; S.footAcc = 0;
+  S.aimTargetId = 0; S.smokeList = [];
+  input.firing = false; input.ads = false; input.touchAds = false; input.fireEdge = false; input.jump = false; input.reload = false; input.nade = false; input.smoke = false;
   keys.clear(); releaseStick(); lookPointer = null;
   $('killfeed').innerHTML = '';
   $('respawn').classList.add('hidden');
@@ -401,7 +495,7 @@ async function onMatchStart(m) {
     await r3d.loadMap(m.map, S.grid);
     if (seq !== S.matchSeq) return;
     r3d.setLocalTeam(S.myMeta.team);
-    for (const p of m.players) if (p.id !== S.id) r3d.addPlayer({ id: p.id, name: p.name, team: p.team, primary: p.primary });
+    for (const p of m.players) if (p.id !== S.id) r3d.addPlayer({ id: p.id, name: p.name, team: p.team, costume: p.costume, headgear: p.headgear, slots: p.slots });
     S.matchStartAt = performance.now(); S.inpAcc = 0.02;
     S.matchReady = true;
     $('lobbyStatus').textContent = '';
@@ -420,7 +514,8 @@ async function onMatchStart(m) {
 function endMatchCleanup() {
   S.inMatch = false; S.matchReady = false; S.endShown = false; S.endData = null; S.you = null; S.paused = false;
   input.firing = false; input.ads = false; input.touchAds = false; keys.clear(); releaseStick(); lookPointer = null;
-  r3d.clearPlayers(); r3d.clearProjectiles(); r3d.vroot.visible = false;
+  r3d.clearPlayers(); r3d.clearProjectiles(); r3d.clearSmokes(); r3d.vroot.visible = false;
+  S.smokeList = []; S.aimTargetId = 0;
 }
 
 // ------------------------------------------------------------------ snapshots
@@ -429,6 +524,8 @@ function onSnap(m) {
   const now = performance.now();
   S.lastSnapAt = now; S.scores = m.sc; S.rem = m.rem;
   r3d.onSnapshot(m, now);
+  S.smokeList = m.sm || [];
+  r3d.setSmokes(S.smokeList);
   let myRow = null;
   for (const row of m.pl) {
     const meta = S.roster.get(row[0]);
@@ -468,7 +565,7 @@ function onSnap(m) {
 
 function onLocalDeath() {
   S.alive = false; S.deathAt = performance.now(); S.reloadEnd = 0;
-  input.firing = false; input.ads = false; input.touchAds = false; input.fireEdge = false; input.jump = false; input.reload = false;
+  input.firing = false; input.ads = false; input.touchAds = false; input.fireEdge = false; input.jump = false; input.reload = false; input.nade = false; input.smoke = false;
   releaseStick();
   audio.play('player_dead', { vol: 0.9 });
   if (S.deathInfo) updateRespawnText();
@@ -479,7 +576,8 @@ function updateRespawnText() {
 }
 function respawnLocal(x, y, z, yaw) {
   local.x = x; local.y = y; local.z = z; local.vy = 0; local.grounded = true; local.yaw = yaw; local.pitch = 0;
-  S.alive = true; S.hp = PLAYER.maxHp; S.deathAt = 0; S.deathInfo = null; S.reloadEnd = 0; S.nades = NADE_MAX; S.wantSlot = 0;
+  S.alive = true; S.hp = PLAYER.maxHp; S.deathAt = 0; S.deathInfo = null; S.reloadEnd = 0; S.nades = NADE_MAX; S.smokes = SMOKE_MAX; S.wantSlot = 0; S.curSlot = 0; S.ammo = WEAPONS[S.slots[0]].mag;
+  S.aimTargetId = 0;
   input.firing = false; input.ads = false; input.touchAds = false; input.fireEdge = false;
   $('respawn').classList.add('hidden');
   audio.play('player_respawn', { vol: 0.8 });
@@ -600,6 +698,12 @@ function onEvent(ev) {
       if (dist < 9) audio.play('barrel_explode', { vol: 0.55, rate: 1.1 });
       break;
     }
+    case 'smoke': {
+      r3d.smokePuff(ev.x, ev.y + 0.3, ev.z, 16, [0.72, 0.78, 0.58]);
+      audio.play('explode_2', { pos: [ev.x, ev.y, ev.z], rate: 0.5, vol: 0.35, maxDist: 34 });
+      if (ev.id === S.id) toast('TEAR GAS DEPLOYED', 1400);
+      break;
+    }
     default: break;
   }
 }
@@ -695,6 +799,61 @@ function blockedNow(now) {
 }
 function currentWeaponId() { return S.slots[S.curSlot] || 'rifle'; }
 
+function smokeBlocksLine(ax, ay, az, bx, by, bz) {
+  if (!S.smokeList.length) return false;
+  const dx = bx - ax, dy = by - ay, dz = bz - az;
+  const len2 = dx * dx + dy * dy + dz * dz || 1e-6;
+  for (const c of S.smokeList) {
+    const [, cx, cy, cz, r, rem] = c;
+    if (!(rem > 0)) continue;
+    let t = ((cx - ax) * dx + (cy + 0.9 - ay) * dy + (cz - az) * dz) / len2;
+    t = t < 0 ? 0 : (t > 1 ? 1 : t);
+    const px = ax + dx * t, py = ay + dy * t, pz = az + dz * t;
+    if (Math.hypot(cx - px, cy + 0.9 - py, cz - pz) < r * 0.94) return true;
+  }
+  return false;
+}
+
+// Optional aim assist: gently pulls the camera toward the nearest live opponent that is inside the
+// view cone, in line of sight and not hidden by tear gas (thermal optics see through it).
+function applyAimAssist(dt) {
+  if (!S.aimAssist || !S.alive || S.paused || !S.matchReady) { S.aimTargetId = 0; return; }
+  const w = WEAPONS[currentWeaponId()] || WEAPONS.rifle;
+  if (w.slot === 'melee') { S.aimTargetId = 0; return; }
+  const ads = !!(input.ads || input.touchAds);
+  const maxRange = Math.min((w.range && w.range > 6 ? w.range : 80), 95);
+  const halfFov = ads ? 0.10 : 0.26;               // radians around the crosshair
+  const cosFov = Math.cos(halfFov);
+  const cp = Math.cos(local.pitch);
+  const fx = -Math.sin(local.yaw) * cp, fy = Math.sin(local.pitch), fz = -Math.cos(local.yaw) * cp;
+  const ex = local.x, ey = local.y + PLAYER.eye, ez = local.z;
+  let best = null, bestDist = 1e9;
+  for (const [id, p] of S.roster) {
+    if (id === S.id || !p || p.team === S.myTeam || !p.alive || p.x === undefined) continue;
+    const tx = p.x, ty = p.y + 1.25, tz = p.z;
+    const dx = tx - ex, dy = ty - ey, dz = tz - ez;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist < 1.2 || dist > maxRange) continue;
+    const dot = (dx * fx + dy * fy + dz * fz) / dist;
+    if (dot < cosFov) continue;
+    if (!S.grid.lineOfSight(ex, ey, ez, tx, ty, tz)) continue;
+    if (!S.seesSmoke && smokeBlocksLine(ex, ey, ez, tx, ty, tz)) continue;
+    if (dist < bestDist) { bestDist = dist; best = { id, tx, ty, tz }; }
+  }
+  if (!best) { S.aimTargetId = 0; return; }
+  S.aimTargetId = best.id;
+  const dx = best.tx - ex, dy = best.ty - ey, dz = best.tz - ez;
+  const wantYaw = Math.atan2(-dx, -dz);
+  const wantPitch = Math.atan2(dy, Math.hypot(dx, dz));
+  let dyaw = wantYaw - local.yaw;
+  while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+  while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+  const dpitch = wantPitch - local.pitch;
+  const k = 1 - Math.exp(-dt * (ads ? 8.5 : 5.2));
+  local.yaw += clamp(dyaw * k, -0.07, 0.07);
+  local.pitch = clamp(local.pitch + clamp(dpitch * k, -0.05, 0.05), -1.45, 1.45);
+}
+
 function updateLocal(dt, now) {
   const unlocked = unlockedNow(now);
   if (unlocked && !S.unlocked) {
@@ -712,6 +871,8 @@ function updateLocal(dt, now) {
   const res = movePlayer(S.grid, local, dt, { mx, mz, sprint, ads, jump });
   S.localMoving = blocked ? 0 : res.speed;
   S.localSprint = sprint;
+  // optional aim assist nudges the view toward the nearest visible opponent
+  if (!blocked && S.unlocked) applyAimAssist(dt);
   if (!blocked && local.grounded && res.speed > 0.8) {
     S.bobT += dt * (sprint ? 11.5 : 9) * clamp(res.speed / PLAYER.speed, 0.5, 1.3);
     S.footAcc += res.speed * dt;
@@ -740,9 +901,14 @@ function sendInput(now) {
   if (input.fireEdge) { msg.fireEdge = true; input.fireEdge = false; if (!blocked) localFireAttempt(S.wantSlot); }
   if (input.jump) { input.jump = false; if (!blocked) msg.jump = true; }
   if (input.reload) { input.reload = false; if (!blocked) msg.reload = true; }
+  const canThrow = !blocked && currentWeaponId() !== 'knife' && S.reloadEnd <= performance.now();
   if (input.nade) {
     input.nade = false;
-    if (!blocked && S.nades > 0 && currentWeaponId() !== 'knife' && S.reloadEnd <= performance.now()) { msg.nade = true; S.nades--; }
+    if (canThrow && S.nades > 0) { msg.nade = true; msg.nadeKind = 'frag'; S.nades--; r3d.vmSwing = 0.25; }
+  }
+  if (input.smoke) {
+    input.smoke = false;
+    if (canThrow && S.smokes > 0) { msg.nade = true; msg.nadeKind = 'smoke'; S.smokes--; r3d.vmSwing = 0.25; }
   }
   send(msg);
 }
@@ -762,9 +928,11 @@ const hud = {
   scoreA: $('scoreA'), scoreB: $('scoreB'), timer: $('timer'), goal: $('goal'),
   hpNum: $('hpNum'), hpFill: $('hpFill'), hpLabel: document.querySelector('#healthBox .hp-label'), hpBar: document.querySelector('#healthBox .hp-bar'),
   weaponName: $('weaponName'), ammoMag: $('ammoMag'), ammoRes: $('ammoRes'), ammoRow: $('ammoRow'),
-  slotEls: [0, 1, 2].map(i => document.querySelector(`.slot[data-slot="${i}"]`)),
-  slotSpans: [$('slot0'), $('slot1'), $('slot2')], slotNade: $('slotNade'),
-  cross: $('crosshair'), reloadBar: $('reloadBar'), scope: $('scope'), respawn: $('respawn'),
+  slotEls: [...document.querySelectorAll('#slots .slot[data-slot]')],
+  slotSpans: Array.from({ length: SLOT_IDS.length }, (_, i) => $('slot' + i)),
+  slotNade: $('slotNade'), slotSmoke: $('slotSmoke'),
+  cross: $('crosshair'), reloadBar: $('reloadBar'), reloadLabel: document.querySelector('#reloadBar span'),
+  scope: $('scope'), respawn: $('respawn'), gas: $('gasOverlay'),
   respawnBy: $('respawnBy'), respawnTimer: $('respawnTimer'), ping: $('ping'), lowhp: $('lowhp'),
   clickToPlay: $('clickToPlay'),
 };
@@ -792,16 +960,20 @@ function updateHud(now) {
   hud.ammoRes.textContent = usesAmmo ? (w.id === 'pistol' ? '∞' : '') : '';
   hud.ammoRow.classList.toggle('low', usesAmmo && mag > 0 && mag <= Math.max(1, Math.floor(w.mag * 0.25)));
   hud.ammoRow.classList.toggle('empty', usesAmmo && mag <= 0);
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < hud.slotEls.length && i < S.slots.length; i++) {
     hud.slotEls[i].classList.toggle('cur', i === S.curSlot);
     hud.slotSpans[i].textContent = SHORT_NAME[S.slots[i]] || S.slots[i];
   }
   hud.slotNade.textContent = '×' + S.nades;
-  // reload bar
+  hud.slotSmoke.textContent = '×' + S.smokes;
+  // tear-gas overlay (gas mask / thermal optics ignore it)
+  if (hud.gas) hud.gas.style.opacity = (S.alive ? clamp(r3d.gasLevel || 0, 0, 1) : 0).toFixed(2);
+  // reload bar + readable phase (magazine out / in / charging, shells, rocket)
   if (isReloading && S.alive) {
     hud.reloadBar.classList.remove('hidden');
     const p = clamp(1 - (S.reloadEnd - now) / (S.reloadDur * 1000), 0, 1);
     hud.reloadBar.style.setProperty('--p', p.toFixed(3));
+    if (hud.reloadLabel) hud.reloadLabel.textContent = 'RELOADING' + (r3d.reloadStep ? ' · ' + r3d.reloadStep : '');
   } else hud.reloadBar.classList.add('hidden');
   // crosshair
   const ads = !!(input.ads || input.touchAds);
@@ -809,6 +981,7 @@ function updateHud(now) {
   hud.scope.classList.toggle('hidden', !scope);
   hud.cross.classList.toggle('hide', scope || !S.alive || ads && wid === 'sniper');
   hud.cross.classList.toggle('knife', wid === 'knife');
+  hud.cross.classList.toggle('lock', S.aimAssist && S.aimTargetId && S.alive);
   if (w && wid !== 'knife') {
     const adsF = r3d.adsBlend;
     const spread = ads ? (w.adsSpread || 0) : ((w.spread || 0) + (S.localMoving > 0.8 ? (w.moveSpread || 0) : 0));
@@ -857,8 +1030,11 @@ function updateCamera(now) {
     ey += Math.sin(S.bobT) * 0.03 * bobAmt;
     ex += Math.cos(S.bobT * 0.5) * 0.022 * bobAmt;
   }
+  const hg = headgearById(S.headgear);
+  S.gasImmune = !!hg.gasImmune; S.seesSmoke = !!hg.seesSmoke;
   r3d.setView(ex, ey, ez, local.yaw, local.pitch, {
     weapon: wid, slot: S.curSlot, ads: ads && alive, scope, dead: !alive, fov: 78,
+    seesSmoke: S.seesSmoke, gasImmune: S.gasImmune,
   });
 }
 
@@ -889,7 +1065,7 @@ requestAnimationFrame(frame);
 function isTyping(e) { const t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'); }
 function setSlot(n) {
   if (S.screen !== 'game' || !S.matchReady) return;
-  n = Math.max(0, Math.min(2, n));
+  n = ((n % S.slots.length) + S.slots.length) % S.slots.length;
   if (n !== S.wantSlot) { S.wantSlot = n; S.reloadEnd = 0; }
   input.fireEdge = false;
 }
@@ -917,9 +1093,14 @@ window.addEventListener('keydown', (e) => {
     case 'Space': e.preventDefault(); input.jump = true; break;
     case 'KeyR': input.reload = true; break;
     case 'KeyG': case 'KeyQ': input.nade = true; break;
+    case 'KeyH': input.smoke = true; break;
+    case 'KeyV': toggleAimAssist(); break;
     case 'Digit1': setSlot(0); break;
     case 'Digit2': setSlot(1); break;
     case 'Digit3': setSlot(2); break;
+    case 'Digit4': setSlot(3); break;
+    case 'Digit5': setSlot(4); break;
+    case 'Digit6': setSlot(5); break;
     default: break;
   }
 });
@@ -947,7 +1128,7 @@ window.addEventListener('mouseup', (e) => {
 canvas.addEventListener('wheel', (e) => {
   if (S.screen !== 'game' || document.pointerLockElement !== canvas) return;
   e.preventDefault();
-  setSlot((S.wantSlot + (e.deltaY > 0 ? 1 : 2)) % 3);
+  setSlot(S.wantSlot + (e.deltaY > 0 ? 1 : -1));
 }, { passive: false });
 document.addEventListener('contextmenu', (e) => { if (S.screen === 'game') e.preventDefault(); });
 window.addEventListener('mousemove', (e) => {
@@ -1051,10 +1232,11 @@ function onTouchAct(act, down, btn) {
     case 'reload': if (down) input.reload = true; break;
     case 'jump': if (down) input.jump = true; break;
     case 'nade': if (down) input.nade = true; break;
+    case 'smoke': if (down) input.smoke = true; break;
     case 'knife':
-      if (down) { S.wantSlot = 2; input.fireEdge = true; input.firing = false; onTouchAct._knifeAt = performance.now(); }
+      if (down) { S.wantSlot = KNIFE_SLOT; input.fireEdge = true; input.firing = false; onTouchAct._knifeAt = performance.now(); }
       break;
-    case 'swap': if (down) { setSlot((S.wantSlot + 1) % 3); input.fireEdge = false; } break;
+    case 'swap': if (down) { setSlot(S.wantSlot + 1); input.fireEdge = false; } break;
     case 'scores':
       if (down) { S.sbOpen = !S.sbOpen; $('scoreboard').classList.toggle('hidden', !S.sbOpen); if (S.sbOpen) buildScoreboard(); }
       break;
@@ -1083,23 +1265,39 @@ $('nameInput').addEventListener('input', (e) => {
   S.name = cleanName(e.target.value);
   saveName();
   clearTimeout(nameDebounce);
-  nameDebounce = setTimeout(() => send({ t: 'hello', name: S.name, primary: S.primary }), 250);
+  nameDebounce = setTimeout(() => send({ t: 'hello', name: S.name, costume: S.costume, headgear: S.headgear }), 250);
 });
 $('btnStart').addEventListener('click', () => { if (S.room && S.room.mode === 'custom' && S.room.hostId === S.id) send({ t: 'start' }); });
 $('btnLeave').addEventListener('click', leaveRoom);
+const btnAimMenu = $('btnAimMenu'); if (btnAimMenu) btnAimMenu.addEventListener('click', () => toggleAimAssist());
+const btnAimToggle = $('btnAimToggle'); if (btnAimToggle) btnAimToggle.addEventListener('click', (e) => { e.stopPropagation(); toggleAimAssist(); });
+const btnGameMenu = $('btnGameMenu'); if (btnGameMenu) btnGameMenu.addEventListener('click', (e) => {
+  e.stopPropagation(); setPaused(true);
+  if (document.exitPointerLock) { try { document.exitPointerLock(); } catch { /* ignore */ } }
+});
+const btnQuit = $('btnQuit'); if (btnQuit) btnQuit.addEventListener('click', quitGame);
+const btnQuitBack = $('btnQuitBack'); if (btnQuitBack) btnQuitBack.addEventListener('click', () => { $('quit').classList.add('hidden'); leaveRoom(); });
 $('btnCopy').addEventListener('click', async () => {
   const code = (S.room && S.room.code) || S.roomCode;
   if (!code) return;
+  // In custom rooms the invite is just the site URL — the server adds everyone to the same quick lobby,
+  // and the 4-character code lets friends join this exact room from the main menu.
   const url = location.origin + location.pathname + '?room=' + code;
   try { await navigator.clipboard.writeText(url); $('btnCopy').textContent = 'COPIED!'; }
   catch { $('btnCopy').textContent = url; }
   setTimeout(() => { $('btnCopy').textContent = 'COPY INVITE LINK'; }, 1800);
 });
 $('btnAgain').addEventListener('click', () => {
-  if (S.room && S.room.mode === 'custom' && S.room.hostId === S.id) { send({ t: 'start' }); r3d.clearPlayers(); r3d.clearProjectiles(); }
+  if (S.room && S.room.mode === 'custom' && S.room.hostId === S.id) { send({ t: 'start' }); r3d.clearPlayers(); r3d.clearProjectiles(); r3d.clearSmokes(); }
 });
 $('btnMenuEnd').addEventListener('click', leaveRoom);
 $('btnCredits').addEventListener('click', showCredits);
+
+function quitGame() {
+  try { send({ t: 'leave' }); } catch { /* ignore */ }
+  window.close();
+  const q = $('quit'); if (q) q.classList.remove('hidden');
+}
 
 function showCredits() {
   let el = $('creditsBox');
@@ -1109,7 +1307,7 @@ function showCredits() {
     el.innerHTML = `<div class="card narrow" style="text-align:left;max-width:600px">
       <div class="kicker">CREDITS</div>
       <h2>Built from open assets</h2>
-      <p class="muted" style="font-size:13px;line-height:1.55">Arena Strike is an original Three.js + Node.js web game. 3D characters, weapons and maps are Community (CC-BY) models from Sketchfab; sound effects and music come from Unity's FPS Sample (CC-BY). Full attribution is in the CREDITS file in the repository and below.</p>
+      <p class="muted" style="font-size:13px;line-height:1.55">Arena Strike is an original Three.js + Node.js web game. Characters, weapons and three of the maps are Community (CC-BY) models from Sketchfab; the other seven arenas are original procedurally generated geometry; sound effects and music come from Unity's FPS Sample (CC-BY). Full attribution is in the CREDITS file in the repository and below.</p>
       <div id="creditsList" class="muted" style="font-size:12.5px;line-height:1.6;max-height:42vh;overflow:auto"></div>
       <button class="btn primary" id="creditsClose" style="width:100%;margin-top:14px">CLOSE</button></div>`;
     document.body.appendChild(el);
@@ -1122,17 +1320,20 @@ function showCredits() {
 function boot() {
   try {
     S.name = localStorage.getItem('as_name') || ('Recruit' + Math.floor(100 + Math.random() * 900));
-    const p = localStorage.getItem('as_primary'); if (p && PRIMARY_IDS.includes(p)) S.primary = p;
-  } catch { S.name = 'Recruit'; S.primary = 'rifle'; }
+    const c = localStorage.getItem('as_costume'); if (c && COSTUMES.some(x => x.id === c)) S.costume = c;
+    const h = localStorage.getItem('as_headgear'); if (h && HEADGEAR.some(x => x.id === h)) S.headgear = h;
+    const mp = localStorage.getItem('as_map'); if (mp && MAPS[mp]) S.mapChoice = mp;
+    const aim = localStorage.getItem('as_aim'); if (aim === '0') S.aimAssist = false;
+  } catch { S.name = 'Recruit'; }
   $('nameInput').value = S.name;
-  renderLoadout('loadout', false);
-  renderLoadout('lobbyLoadout', true);
+  renderLookPickers();
   $('btnMuteMenu').textContent = 'SOUND: ' + (audio.muted ? 'OFF' : 'ON');
   resize();
   connect();
   // warm up 3D assets in the background so the first match loads fast
   r3d.prepare().catch(() => {});
   ensureMapData().catch(() => {});
-  if (S.pendingRoomJoin) setStatus('Joining room ' + S.pendingRoomJoin + '…');
+  preloadMap(S.mapChoice);
+  if (S.pendingRoomJoin) setStatus('Joining session ' + S.pendingRoomJoin + '…');
 }
 boot();

@@ -9,6 +9,7 @@ import { MapGrid } from '../shared/maps.js';
 import { Match } from './game/match.js';
 import {
   TEAM_SIZE, QUICK_COUNTDOWN, PRIMARY_IDS, MAP_ORDER, TEAMS, KILL_TARGET, MATCH_DURATION,
+  COSTUMES, HEADGEAR, DEFAULT_COSTUME, DEFAULT_HEADGEAR,
 } from '../shared/config.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -49,7 +50,10 @@ const server = http.createServer((req, res) => {
       }
       const ext = path.extname(file).toLowerCase();
       const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Content-Length': st.size };
+      // Big binary assets can be cached for a while; code, HTML, CSS and shared data must always revalidate
+      // so a redeploy is picked up immediately without stale clients.
       if (rel.startsWith('/models/') || rel.startsWith('/audio/') || rel.startsWith('/vendor/')) headers['Cache-Control'] = 'public, max-age=3600';
+      else headers['Cache-Control'] = 'no-cache';
       res.writeHead(200, headers);
       if (req.method === 'HEAD') { res.end(); return; }
       fs.createReadStream(file).pipe(res);
@@ -73,6 +77,9 @@ function cleanName(n) {
   return n || 'Player';
 }
 function cleanPrimary(p) { return PRIMARY_IDS.includes(p) ? p : 'rifle'; }
+function cleanCostume(v) { return COSTUMES.some(c => c.id === v) ? v : DEFAULT_COSTUME; }
+function cleanHeadgear(v) { return HEADGEAR.some(h => h.id === v) ? v : DEFAULT_HEADGEAR; }
+function cleanMap(v) { return MAP_ORDER.includes(v) ? v : null; }
 
 // Optional server-admin overrides: pin the quick-match map / custom-room default map through env vars.
 const QUICK_MAP_ENV = MAP_ORDER.includes(process.env.QUICK_MAP) ? process.env.QUICK_MAP : null;
@@ -93,7 +100,7 @@ function makeCustomRoom(code, host) {
 }
 
 function roomPlayers(room) {
-  return room.members.map(s => ({ id: s.id, name: s.name, team: s.team, primary: s.primary, bot: false }));
+  return room.members.map(s => ({ id: s.id, name: s.name, team: s.team, costume: s.costume, headgear: s.headgear, bot: false }));
 }
 
 function pushRoom(room) {
@@ -102,7 +109,7 @@ function pushRoom(room) {
     t: 'room', code: room.code, mode: room.mode, map: room.mapId, hostId: room.hostId, players: roomPlayers(room),
     countdown: cd, state: room.state === 'countdown' ? 'countdown' : (room.state === 'lobby' || room.state === 'idle' ? 'lobby' : room.state),
     teamSize: TEAM_SIZE, killTarget: KILL_TARGET, duration: MATCH_DURATION,
-    maps: MAP_ORDER, primaries: PRIMARY_IDS,
+    maps: MAP_ORDER, costumes: COSTUMES, headgears: HEADGEAR,
   };
   for (const s of room.members) s.send(state);
 }
@@ -184,6 +191,14 @@ function pickBotPrimary() {
   const pool = ['rifle', 'rifle', 'rifle', 'rifle', 'shotgun', 'shotgun', 'sniper', 'sniper', 'rpg'];
   return pool[Math.floor(rand() * pool.length)];
 }
+function pickBotCostume() {
+  const pool = ['soldier', 'soldier', 'soldier', 'ksk', 'ksk', 'swat', 'light', 'knight', 'dknight', 'pilot', 'robot'];
+  return pool[Math.floor(rand() * pool.length)];
+}
+function pickBotHeadgear() {
+  const r = rand();
+  return r < 0.6 ? 'none' : (r < 0.8 ? 'gas' : 'thermal');
+}
 
 function startMatch(room) {
   if (room.match) return;
@@ -192,14 +207,14 @@ function startMatch(room) {
   const usedNames = new Set(room.members.map(s => s.name));
   const botNames = ['Viper', 'Reaper', 'Ghost', 'Falcon', 'Blaze', 'Kodiak', 'Raven', 'Havoc', 'Talon', 'Cobra', 'Onyx', 'Nova', 'Slate', 'Rogue', 'Frost', 'Ember', 'Ranger', 'Bishop', 'Duke', 'Ace'];
   const slots = [];
-  for (const s of room.members) slots.push({ id: s.id, name: s.name, team: s.team, bot: false, primary: s.primary });
+  for (const s of room.members) slots.push({ id: s.id, name: s.name, team: s.team, bot: false, primary: s.primary, costume: s.costume, headgear: s.headgear });
   for (let team = 0; team < 2; team++) {
     let count = slots.filter(s => s.team === team).length;
     while (count < TEAM_SIZE) {
       let name;
       do { name = botNames[botSeq++ % botNames.length] + (botSeq > botNames.length ? String(10 + (botSeq % 90)) : ''); } while (usedNames.has(name));
       usedNames.add(name);
-      slots.push({ id: 'b' + (++botSeq), name, team, bot: true, primary: pickBotPrimary() });
+      slots.push({ id: 'b' + (++botSeq), name, team, bot: true, primary: pickBotPrimary(), costume: pickBotCostume(), headgear: pickBotHeadgear() });
       count++;
     }
   }
@@ -272,11 +287,11 @@ const wss = new WebSocketServer({ server, maxPayload: 4096 });
 
 wss.on('connection', (ws) => {
   const session = {
-    id: nextSessionId++, ws, name: 'Player', primary: 'rifle', room: null, team: 0, joinOrder: 0, alive: true,
+    id: nextSessionId++, ws, name: 'Player', primary: 'rifle', costume: DEFAULT_COSTUME, headgear: DEFAULT_HEADGEAR, room: null, team: 0, joinOrder: 0, alive: true,
     send(obj) { if (ws.readyState === 1) { ws.send(JSON.stringify(obj)); } },
   };
   sessions.set(session.id, session);
-  session.send({ t: 'welcome', id: session.id, quickCountdown: QUICK_COUNTDOWN, teamSize: TEAM_SIZE, killTarget: KILL_TARGET, duration: MATCH_DURATION, maps: MAP_ORDER, primaries: PRIMARY_IDS });
+  session.send({ t: 'welcome', id: session.id, quickCountdown: QUICK_COUNTDOWN, teamSize: TEAM_SIZE, killTarget: KILL_TARGET, duration: MATCH_DURATION, maps: MAP_ORDER, costumes: COSTUMES, headgears: HEADGEAR });
 
   ws.on('message', (data) => {
     let msg; try { msg = JSON.parse(data.toString()); } catch { return; }
@@ -294,8 +309,17 @@ function handleMessage(s, msg) {
   switch (msg.t) {
     case 'hello': {
       s.name = cleanName(msg.name);
-      s.primary = cleanPrimary(msg.primary);
-      s.send({ t: 'helloOk', name: s.name, primary: s.primary });
+      if (msg.costume !== undefined) s.costume = cleanCostume(msg.costume);
+      if (msg.headgear !== undefined) s.headgear = cleanHeadgear(msg.headgear);
+      s.send({ t: 'helloOk', name: s.name, costume: s.costume, headgear: s.headgear });
+      break;
+    }
+    case 'look': {
+      if (msg.costume !== undefined) s.costume = cleanCostume(msg.costume);
+      if (msg.headgear !== undefined) s.headgear = cleanHeadgear(msg.headgear);
+      const room = s.room;
+      if (room && room.state !== 'playing' && room.state !== 'ended') pushRoom(room);
+      s.send({ t: 'lookOk', costume: s.costume, headgear: s.headgear });
       break;
     }
     case 'ping': {
@@ -304,10 +328,15 @@ function handleMessage(s, msg) {
     }
     case 'quick': {
       if (msg.name) s.name = cleanName(msg.name);
-      if (msg.primary) s.primary = cleanPrimary(msg.primary);
+      if (msg.costume !== undefined) s.costume = cleanCostume(msg.costume);
+      if (msg.headgear !== undefined) s.headgear = cleanHeadgear(msg.headgear);
       if (s.room && s.room.mode === 'quick') { pushRoom(s.room); break; }
       removeFromRoom(s);
       if (!quickRoom) quickRoom = makeQuickRoom();
+      // map chosen in the menu applies while the quick room is not yet mid-match
+      const wantMap = cleanMap(msg.map);
+      if (wantMap && (quickRoom.state === 'idle' || quickRoom.state === 'countdown')) quickRoom.mapId = wantMap;
+      if (quickRoom.state === 'idle') quickRoom.mapVotes = {};
       addToRoom(quickRoom, s);
       if (quickRoom.state === 'idle') startCountdown(quickRoom);
       else if (quickRoom.state === 'countdown') {
@@ -319,11 +348,12 @@ function handleMessage(s, msg) {
     }
     case 'create': {
       removeFromRoom(s);
-      s.primary = cleanPrimary(msg.primary || s.primary);
       s.name = cleanName(msg.name || s.name);
+      if (msg.costume !== undefined) s.costume = cleanCostume(msg.costume);
+      if (msg.headgear !== undefined) s.headgear = cleanHeadgear(msg.headgear);
       const code = makeCode();
       const room = makeCustomRoom(code, s);
-      if (msg.map && MAP_ORDER.includes(msg.map)) room.mapId = msg.map;
+      const wantMap = cleanMap(msg.map); if (wantMap) room.mapId = wantMap;
       rooms.set(code, room);
       addToRoom(room, s);
       s.send({ t: 'roomCode', code });
@@ -337,8 +367,9 @@ function handleMessage(s, msg) {
       if (room.state === 'playing' || room.state === 'ended') { s.send({ t: 'error', msg: 'That room is in a match. Try again in a moment.' }); break; }
       if (room.members.length >= TEAM_SIZE * 2) { s.send({ t: 'error', msg: 'That room is full (10 players).' }); break; }
       removeFromRoom(s);
-      if (msg.primary) s.primary = cleanPrimary(msg.primary);
       if (msg.name) s.name = cleanName(msg.name);
+      if (msg.costume !== undefined) s.costume = cleanCostume(msg.costume);
+      if (msg.headgear !== undefined) s.headgear = cleanHeadgear(msg.headgear);
       addToRoom(room, s);
       break;
     }
@@ -353,6 +384,7 @@ function handleMessage(s, msg) {
       break;
     }
     case 'primary': {
+      // legacy message: every player now carries all six weapons, so this only refreshes the lobby if present
       s.primary = cleanPrimary(msg.primary);
       const room = s.room;
       if (room && room.state !== 'playing' && room.state !== 'ended') pushRoom(room);

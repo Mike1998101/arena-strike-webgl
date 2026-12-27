@@ -1,5 +1,5 @@
 // Bot brains — run on the server. They drive the same input fields as human players.
-import { WEAPONS, PLAYER } from '../../shared/config.js';
+import { WEAPONS, PLAYER, PISTOL_SLOT, KNIFE_SLOT } from '../../shared/config.js';
 
 const DEG = Math.PI / 180;
 
@@ -26,12 +26,12 @@ export class BotBrain {
     this.lastX = p.x; this.lastZ = p.z; this.stuckAt = 0; this.stuckCheck = 0;
     this.nextNade = 4 + this.rand() * 8;
     this.semiReadyAt = 0;
-    this.wantSlot = 0;
+    this.wantSlot = p.startSlot || 0;
   }
 
   onRespawn() {
     this.targetId = 0; this.visible = false; this.checkAt = -1; this.path = null; this.goalCell = -1;
-    this.repathAt = 0; this.stuckAt = 0; this.wantSlot = 0; this.nextNade = 4 + this.rand() * 8;
+    this.repathAt = 0; this.stuckAt = 0; this.wantSlot = this.p.startSlot || 0; this.nextNade = 4 + this.rand() * 8;
   }
 
   think(m, dt) {
@@ -49,7 +49,7 @@ export class BotBrain {
         if (!e.alive || e.team === p.team) continue;
         const d = Math.hypot(e.x - p.x, e.y - p.y, e.z - p.z);
         if (d > 75) continue;
-        const vis = grid.lineOfSight(eye[0], eye[1], eye[2], e.x, e.y + 1.25, e.z);
+        const vis = m.canSee(p, eye[0], eye[1], eye[2], e.x, e.y + 1.25, e.z);
         if (!vis) continue;
         if (e.id === this.targetId) currentStill = true;
         const score = d * (e.id === this.targetId ? 0.75 : 1);
@@ -88,20 +88,20 @@ export class BotBrain {
       p.pitch = Math.max(-1.45, Math.min(1.45, p.pitch + dPitch));
       this.curInp = { mx: 0, mz: 0, sprint: false, ads: false };
 
-      // weapon choice
-      const w = m.weaponOf(p, 0);
+      // weapon choice (slot indices into the 6-weapon loadout)
+      const homeSlot = p.startSlot || 0;
       const curW = m.currentWeapon(p);
       const curAmmo = p.ammo[curW.id] || 0, curRes = p.reserve[curW.id] ?? 0;
-      if (dist < 2.3 && curW.id !== 'knife') this.wantSlot = 2;
-      else if (this.wantSlot === 2 && dist >= 2.6) this.wantSlot = 0;
-      else if (this.wantSlot === 1 && (curW.id === 'pistol' ? curAmmo > 0 : false) && dist > 4) this.wantSlot = 0;
-      if (this.wantSlot === 0 && curW.id === 'pistol' && curAmmo <= 0) this.wantSlot = 0;
+      if (dist < 2.3 && curW.id !== 'knife') this.wantSlot = KNIFE_SLOT;
+      else if (this.wantSlot === KNIFE_SLOT && dist >= 2.6) this.wantSlot = homeSlot;
+      else if (this.wantSlot === PISTOL_SLOT && curW.id === 'pistol' && curAmmo > 0 && dist > 4) this.wantSlot = homeSlot;
+      if (this.wantSlot === homeSlot && curW.id === 'pistol' && curAmmo <= 0) this.wantSlot = homeSlot;
 
       // reload logic (manual for bots: reload when empty, or when safe and low)
       if (curW.slot !== 'melee') {
         if (curAmmo <= 0 && curRes > 0 && p.reloadEnd <= 0) inp.reload = true;
         if (curAmmo <= 0 && curRes <= 0) {
-          if (curW.id !== 'pistol') this.wantSlot = 1;
+          if (curW.id !== 'pistol') this.wantSlot = PISTOL_SLOT;
         }
       }
       inp.slot = this.wantSlot;
@@ -145,7 +145,7 @@ export class BotBrain {
       if (dist > 30 && curW.id !== 'sniper') inp.sprint = true; else inp.sprint = false;
     } else {
       // --- roam ---
-      inp.fireHeld = false; inp.nade = false; inp.ads = false; inp.sprint = true; inp.slot = this.wantSlot = 0;
+      inp.fireHeld = false; inp.nade = false; inp.ads = false; inp.sprint = true; inp.slot = this.wantSlot = p.startSlot || 0;
       const curW = m.currentWeapon(p);
       if (curW.slot !== 'melee' && (p.ammo[curW.id] || 0) <= 0 && (p.reserve[curW.id] ?? 0) > 0 && p.reloadEnd <= 0) inp.reload = true;
       if (curW.id === 'pistol' && (p.ammo.pistol || 0) <= 0 && p.reloadEnd <= 0) inp.reload = true;

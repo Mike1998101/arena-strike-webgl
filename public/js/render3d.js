@@ -2,7 +2,7 @@
 import * as THREE from '/vendor/three.module.js';
 import { GLTFLoader } from '/vendor/GLTFLoader.js';
 import { clone as skeletonClone } from '/vendor/SkeletonUtils.js';
-import { WEAPONS, TEAMS } from '/shared/config.js';
+import { WEAPONS, TEAMS, COSTUMES, SLOT_IDS } from '/shared/config.js';
 
 const PI = Math.PI;
 const loader = new GLTFLoader();
@@ -27,10 +27,26 @@ const VM = {
   knife:   { hip: [0.25, -0.24, -0.40], ads: [0.25, -0.24, -0.40], rot: [0.55, 0.18, 0.22] },
 };
 
+// Reload parts: a real magazine / shells / rocket are animated on the viewmodel during a reload.
+const RELOAD_RIG = {
+  rifle:   { kind: 'mag',   at: [0.0, -0.10, 0.035], size: [0.05, 0.19, 0.085], magRot: 0.14, drop: 0.38, slide: [0.04, 0.045, 0.10], slideAt: [0.015, 0.055, -0.03], slideTravel: 0.085, tilt: 1.0, s0: 'TILTING', s1: 'MAGAZINE OUT', s2: 'MAGAZINE IN', s3: 'CHARGING' },
+  shotgun: { kind: 'shells', at: [0.0, -0.055, 0.06], size: [0.034, 0.034, 0.075], slide: [0.0, 0.0, 0.0], slideAt: [0.0, 0.0, 0.0], slideTravel: 0.0, tilt: 0.95, s0: 'TILTING', s1: 'EJECTING SHELL', s2: 'LOADING SHELLS', s3: 'PUMPING' },
+  sniper:  { kind: 'mag',   at: [0.0, -0.09, 0.04], size: [0.05, 0.15, 0.10], magRot: 0.12, drop: 0.36, slide: [0.03, 0.035, 0.10], slideAt: [0.045, 0.045, 0.02], slideTravel: 0.10, tilt: 1.05, s0: 'TILTING', s1: 'MAGAZINE OUT', s2: 'MAGAZINE IN', s3: 'CYCLING BOLT' },
+  rpg:     { kind: 'rocket', at: [0.0, 0.015, -0.18], size: [0.065, 0.065, 0.50], tilt: 1.05, s0: 'SHOULDERING', s1: 'REMOVING TUBE', s2: 'LOADING ROCKET', s3: 'ARMING' },
+  pistol:  { kind: 'mag',   at: [0.0, -0.07, 0.03], size: [0.036, 0.125, 0.06], magRot: 0.10, drop: 0.26, slide: [0.04, 0.035, 0.115], slideAt: [0.0, 0.048, -0.005], slideTravel: 0.07, tilt: 0.75, s0: 'TILTING', s1: 'MAGAZINE OUT', s2: 'MAGAZINE IN', s3: 'RACKING SLIDE' },
+};
+
 const MAP_ENV = {
   snow_fort:    { bg: 0x9fb2c8, fog: [0x9fb2c8, 55, 230], hemi: [0xeaf3ff, 0x6c7684, 1.25], sun: [0xfff0dd, 2.3, 40, 60, 25] },
   old_town:     { bg: 0xc8b08f, fog: [0xc8b08f, 50, 220], hemi: [0xfff1dd, 0x73594a, 1.15], sun: [0xffe2b0, 2.5, 35, 55, 30] },
   desert_arena: { bg: 0xd8b98c, fog: [0xd8b98c, 55, 230], hemi: [0xfff0d2, 0x806650, 1.15], sun: [0xffe9c4, 2.6, -30, 55, 20] },
+  dockyard:     { bg: 0x7d97a8, fog: [0x7d97a8, 42, 200], hemi: [0xe2f0ff, 0x44525e, 1.2], sun: [0xfff0d8, 2.2, 38, 56, 24] },
+  steelworks:   { bg: 0x5d4b43, fog: [0x5d4b43, 38, 180], hemi: [0xffe4cc, 0x342b28, 1.12], sun: [0xffd5a2, 2.4, -32, 52, 20] },
+  neon_grid:    { bg: 0x080b16, fog: [0x080b16, 38, 155], hemi: [0x7c8cff, 0x0d0d1a, 1.0], sun: [0xa8e8ff, 1.35, 20, 50, 30] },
+  citadel:      { bg: 0xdcc79c, fog: [0xdcc79c, 55, 225], hemi: [0xfff3da, 0x8c7c5e, 1.2], sun: [0xffe4b0, 2.55, 30, 55, 22] },
+  pine_outpost: { bg: 0x89a094, fog: [0x89a094, 42, 200], hemi: [0xe8f4e4, 0x3c4836, 1.18], sun: [0xfff0d2, 2.2, 36, 60, 26] },
+  orbital:      { bg: 0x0c1322, fog: [0x0c1322, 55, 240], hemi: [0xe0eaff, 0x39415c, 1.28], sun: [0xffffff, 2.35, 26, 62, 24] },
+  bazaar:       { bg: 0xd8aa6c, fog: [0xd8aa6c, 48, 215], hemi: [0xfff0d0, 0x7d5a3a, 1.2], sun: [0xffe0a8, 2.55, -28, 56, 22] },
 };
 
 function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
@@ -120,6 +136,8 @@ export class Renderer3D {
     this.vmSlot = 0; this.vmWeapon = 'rifle'; this.vmKick = 0; this.vmKickVel = 0; this.vmReloadEnd = 0; this.vmReloadDur = 1; this.vmSwing = 0; this.vmEquip = 0;
     this.adsBlend = 0; this.adsTarget = 0; this.scope = false; this.viewShake = 0;
     this.vflashT = 0; this.vroot.visible = false; this.vmVisible = true; this.vmHiddenByDead = false;
+    this.reloadStep = ''; this.reloadProgress = -1;
+    this.seesSmoke = false; this.gasImmune = false; this.inSmoke = false; this.gasLevel = 0;
 
     // ---- shared FX resources
     this.sparkTex = radialTexture();
@@ -127,6 +145,7 @@ export class Renderer3D {
     this._initTracers();
     this._initExplosions();
     this._initEnvSprites();
+    this._initSmokes();
 
     // ---- state
     this.mapGroup = null;
@@ -241,6 +260,101 @@ export class Renderer3D {
     }
   }
 
+  _initSmokes() {
+    // billboard pool for tear-gas / smoke clouds (positions come from authoritative snapshots)
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+    gr.addColorStop(0, 'rgba(255,255,255,0.95)');
+    gr.addColorStop(0.45, 'rgba(255,255,255,0.55)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * PI * 2, rr = Math.random() * 44;
+      const bx = 64 + Math.cos(a) * rr, by = 64 + Math.sin(a) * rr, br = 12 + Math.random() * 22;
+      const g2 = g.createRadialGradient(bx, by, 1, bx, by, br);
+      g2.addColorStop(0, 'rgba(255,255,255,0.35)'); g2.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = g2; g.fillRect(bx - br, by - br, br * 2, br * 2);
+    }
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    this.smokeTex = tex;
+    this.smokeClouds = new Map();
+    this.smokePuffs = [];
+    this.smokeGroup = new THREE.Group();
+    this.smokeGroup.renderOrder = 4;
+    this.scene.add(this.smokeGroup);
+    for (let i = 0; i < 200; i++) {
+      const mat = new THREE.SpriteMaterial({ map: tex, color: 0xdfe6c8, transparent: true, opacity: 0, depthWrite: false, fog: true });
+      const sp = new THREE.Sprite(mat); sp.visible = false; sp.renderOrder = 4; this.smokeGroup.add(sp);
+      this.smokePuffs.push({ sp, active: false });
+    }
+  }
+
+  /** Authoritative smoke / tear-gas clouds from snapshots: rows [id, x, y, z, radius, secondsLeft]. */
+  setSmokes(list) {
+    const now = performance.now();
+    const seen = new Set();
+    for (const row of (list || [])) {
+      const [id, x, y, z, r, rem] = row;
+      seen.add(id);
+      let c = this.smokeClouds.get(id);
+      if (!c) {
+        const puffs = [];
+        for (let i = 0; i < 16; i++) {
+          puffs.push({ a: Math.random() * PI * 2, rr: Math.sqrt(Math.random()) * 0.72, yy: Math.random(), ph: Math.random() * 6.28, sp: 0.25 + Math.random() * 0.4 });
+        }
+        c = { id, born: now, life: 1, puffs };
+        this.smokeClouds.set(id, c);
+      }
+      c.x = x; c.y = y; c.z = z; c.r = r; c.rem = rem;
+    }
+    for (const id of [...this.smokeClouds.keys()]) if (!seen.has(id)) this.smokeClouds.delete(id);
+  }
+
+  clearSmokes() { this.smokeClouds.clear(); this.gasLevel = 0; this.inSmoke = false; }
+
+  _updateSmokes(dt) {
+    const now = performance.now();
+    const clouds = [...this.smokeClouds.values()];
+    this.smokeGroup.visible = !this.seesSmoke;
+    let idx = 0;
+    const total = this.smokePuffs.length;
+    for (const c of clouds) {
+      const age = (now - c.born) / 1000;
+      const grow = clamp(age / 1.3, 0, 1);
+      const growE = grow * grow * (3 - 2 * grow);
+      const fadeIn = clamp(age / 0.35, 0, 1);
+      const fadeOut = clamp(c.rem / 2.2, 0, 1);
+      const rad = c.r * (0.32 + 0.68 * growE);
+      for (const pf of c.puffs) {
+        if (idx >= total) break;
+        const p = this.smokePuffs[idx++];
+        const ang = pf.a + Math.sin(this.time * pf.sp + pf.ph) * 0.35;
+        const pr = pf.rr * rad;
+        p.sp.visible = true;
+        p.sp.position.set(c.x + Math.cos(ang) * pr, c.y + 0.35 + pf.yy * 1.5 + Math.sin(this.time * 0.7 + pf.ph) * 0.12, c.z + Math.sin(ang) * pr);
+        const s = rad * (0.72 + 0.16 * Math.sin(this.time * 0.5 + pf.ph));
+        p.sp.scale.set(s, s * 0.92, 1);
+        p.sp.material.opacity = clamp((0.34 + 0.14 * Math.sin(pf.ph + this.time * 0.8)) * fadeIn * fadeOut, 0, 0.9);
+      }
+    }
+    for (let i = idx; i < total; i++) {
+      const p = this.smokePuffs[i];
+      if (p.sp.visible) p.sp.visible = false;
+    }
+    // How deep the camera currently is inside a cloud (used for the tear-gas overlay).
+    let gas = 0;
+    if (!this.seesSmoke) {
+      for (const c of clouds) {
+        const d = Math.hypot(c.x - this.camX, c.z - this.camZ);
+        const dy = Math.abs((c.y + 0.9) - this.camY);
+        if (d < c.r * 0.96 && dy < 5 && c.rem > 0) gas = Math.max(gas, clamp((c.r * 0.96 - d) / (c.r * 0.38), 0, 1));
+      }
+    }
+    this.inSmoke = gas > 0.02;
+    this.gasLevel = this.gasImmune ? 0 : gas;
+  }
+
   setSize(w, h) {
     this.width = w; this.height = h;
     this.renderer.setSize(w, h, false);
@@ -268,9 +382,9 @@ export class Renderer3D {
           this.gunTpl[id] = holder;
         } catch (e) { console.warn('gun load failed', id, e); }
       }),
-      ...Object.values(TEAMS).map(async (t) => {
+      ... [...new Set(COSTUMES.map(c => c.model))].map(async (model) => {
         try {
-          const gltf = await this._loadGLB(`/models/chars/${t.model}.glb`);
+          const gltf = await this._loadGLB(`/models/chars/${model}.glb`);
           gltf.scene.traverse(o => {
             if (o.isMesh) {
               o.frustumCulled = false;
@@ -278,14 +392,19 @@ export class Renderer3D {
               mats.forEach(m => fixMaterial(m, { metalMax: 0.35 }));
             }
           });
-          this.charTpl[t.model] = { scene: gltf.scene, clips: gltf.animations || [] };
-        } catch (e) { console.warn('char load failed', t.model, e); }
+          const clips = gltf.animations || [];
+          const walk = clips.find(c => /walk|run|motion/i.test(c.name || '')) || clips[0];
+          this.charTpl[model] = { scene: gltf.scene, clips: walk ? [walk, ...clips.filter(c => c !== walk)] : [] };
+        } catch (e) { console.warn('char load failed', model, e); }
       }),
     ]);
     this._buildViewmodels();
   }
 
   _buildViewmodels() {
+    const metal = () => new THREE.MeshStandardMaterial({ color: 0x24282e, roughness: 0.5, metalness: 0.55 });
+    const brass = () => new THREE.MeshStandardMaterial({ color: 0xd7a545, roughness: 0.35, metalness: 0.75 });
+    const box = (sx, sy, sz, mat) => new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
     for (const id of Object.keys(GUN_RIG)) {
       const tpl = this.gunTpl[id];
       if (!tpl) continue;
@@ -294,7 +413,54 @@ export class Renderer3D {
       this.vroot.add(g);
       const rig = GUN_RIG[id];
       const muzzle = new THREE.Vector3(0, id === 'knife' ? 0.04 : 0.03, -rig.len / 2 - 0.03);
-      this.vmodels[id] = { group: g, muzzle };
+      const vm = { group: g, muzzle, reload: null };
+      const rr = RELOAD_RIG[id];
+      if (rr) {
+        const r = { rig: rr };
+        if (rr.kind === 'mag') {
+          const sz = rr.size;
+          const holder = new THREE.Group(); holder.position.set(...rr.at); holder.rotation.x = rr.magRot;
+          const mag = box(sz[0], sz[1], sz[2], metal()); holder.add(mag);
+          // visible brass rounds seated at the top of the magazine
+          const n = id === 'pistol' ? 2 : 3;
+          for (let i = 0; i < n; i++) {
+            const rd = new THREE.Mesh(new THREE.CylinderGeometry(sz[0] * 0.23, sz[0] * 0.23, sz[2] * 0.82, 8), brass());
+            rd.rotation.x = PI / 2; rd.position.set(0, sz[1] / 2 - 0.012 - i * sz[1] * 0.1, -sz[2] * 0.28);
+            holder.add(rd);
+          }
+          const base = new THREE.Mesh(new THREE.BoxGeometry(sz[0] * 1.12, 0.022, sz[2] * 1.12), metal());
+          base.position.y = -sz[1] / 2; holder.add(base);
+          g.add(holder);
+          r.mag = holder; r.magBase = { p: new THREE.Vector3(...rr.at), r: rr.magRot };
+          const slide = box(rr.slide[0], rr.slide[1], rr.slide[2], new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.4, metalness: 0.7 }));
+          slide.position.set(...rr.slideAt); g.add(slide);
+          r.slide = slide; r.slideBase = new THREE.Vector3(...rr.slideAt);
+        } else if (rr.kind === 'shells') {
+          r.shells = [];
+          for (let i = 0; i < 2; i++) {
+            const sh = new THREE.Group();
+            const body = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.062, 10), new THREE.MeshStandardMaterial({ color: 0xa8302a, roughness: 0.55 }));
+            body.rotation.x = PI / 2; sh.add(body);
+            const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.02, 10), brass());
+            cap.rotation.x = PI / 2; cap.position.z = 0.036; sh.add(cap);
+            sh.position.set(rr.at[0] + 0.028, rr.at[1], rr.at[2]);
+            g.add(sh); r.shells.push(sh);
+          }
+          const pump = box(0.05, 0.05, 0.14, metal());
+          pump.position.set(0, -0.055, -0.16); g.add(pump);
+          r.slide = pump; r.slideBase = pump.position.clone();
+        } else if (rr.kind === 'rocket') {
+          const rk = new THREE.Group();
+          const body = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.42, 10), new THREE.MeshStandardMaterial({ color: 0x596a48, roughness: 0.55, metalness: 0.3 }));
+          body.rotation.x = PI / 2; rk.add(body);
+          const tip = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.20, 10), brass());
+          tip.rotation.x = -PI / 2; tip.position.z = -0.31; rk.add(tip);
+          rk.position.set(...rr.at); g.add(rk);
+          r.rocket = rk; r.rocketBase = new THREE.Vector3(...rr.at);
+        }
+        vm.reload = r;
+      }
+      this.vmodels[id] = vm;
     }
   }
 
@@ -305,6 +471,7 @@ export class Renderer3D {
     // clear old players/projectiles
     this.clearPlayers();
     this.clearProjectiles();
+    this.clearSmokes();
     if (this.mapGroup) {
       this.scene.remove(this.mapGroup);
       this.mapGroup.traverse(o => {
@@ -353,15 +520,28 @@ export class Renderer3D {
   }
 
   addPlayer(p) {
-    // p: {id, name, team, primary}
+    // p: {id, name, team, costume, slots}
     if (this.players.has(p.id)) return this.players.get(p.id);
     const team = TEAMS[p.team] || TEAMS[0];
-    const tpl = this.charTpl[team.model];
+    const cdef = COSTUMES.find(c => c.id === p.costume) || COSTUMES[0];
+    const tpl = this.charTpl[cdef.model] || this.charTpl[team.model];
     const group = new THREE.Group();
     let mixer = null, action = null;
     if (tpl) {
       const model = skeletonClone(tpl.scene);
-      model.traverse(o => { if (o.isMesh) { o.frustumCulled = false; if (o.material) o.material.side = THREE.FrontSide; } });
+      model.traverse(o => {
+        if (o.isMesh) {
+          o.frustumCulled = false;
+          if (o.material) {
+            if (cdef.tint) {
+              const mats = Array.isArray(o.material) ? o.material : [o.material];
+              const tinted = mats.map(m => { const c = m.clone(); c.color.multiply(new THREE.Color(cdef.tint)); return c; });
+              o.material = Array.isArray(o.material) ? tinted : tinted[0];
+            }
+            o.material.side = THREE.FrontSide;
+          }
+        }
+      });
       group.add(model);
       if (tpl.clips && tpl.clips.length) {
         mixer = new THREE.AnimationMixer(model);
@@ -373,6 +553,11 @@ export class Renderer3D {
       const m = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 1.1, 4, 8), new THREE.MeshStandardMaterial({ color: team.color }));
       m.position.y = 0.9; group.add(m);
     }
+    // third-person weapon: held at chest height, pointing where the character aims
+    const weaponHolder = new THREE.Group();
+    weaponHolder.position.set(0.27, 1.24, 0.34);
+    weaponHolder.rotation.y = PI;
+    group.add(weaponHolder);
     const ally = p.team === this.localTeam;
     const col = ally ? 0x3fa9ff : 0xff5a3c;
     const ringMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
@@ -386,10 +571,25 @@ export class Renderer3D {
     this.scene.add(group);
     const rec = {
       id: p.id, name: p.name, team: p.team, ally, group, mixer, action, ring, label, shadow, model: group.children[0],
+      slots: p.slots && p.slots.length ? p.slots.slice() : SLOT_IDS.slice(), cur: 0,
+      weaponHolder, weaponMesh: null, weaponId: null,
       buf: [], x: 0, y: -100, z: 0, yaw: 0, pitch: 0, hp: 100, alive: true, speed: 0, deadSince: 0, spin: Math.random() * 6, color: team.color, labelColor: label.material.map,
     };
+    this._setPlayerWeapon(rec, rec.slots[0] || 'rifle');
     this.players.set(p.id, rec);
     return rec;
+  }
+
+  _setPlayerWeapon(rec, weaponId) {
+    if (rec.weaponId === weaponId) return;
+    rec.weaponId = weaponId;
+    if (rec.weaponMesh) { rec.weaponHolder.remove(rec.weaponMesh); rec.weaponMesh = null; }
+    const tpl = this.gunTpl[weaponId] || this.gunTpl.rifle;
+    if (!tpl) return;
+    const m = tpl.clone(true);
+    m.traverse(o => { if (o.isMesh) o.frustumCulled = false; });
+    rec.weaponHolder.add(m);
+    rec.weaponMesh = m;
   }
 
   removePlayer(id) {
@@ -451,6 +651,15 @@ export class Renderer3D {
       rec.group.position.set(rec.x, rec.y, rec.z);
       // glTF characters face +Z, our yaw forward is -Z
       rec.group.rotation.set(0, rec.yaw + PI, 0);
+      // show the weapon this character is actually holding (swaps with their slot)
+      const wid = rec.slots[b.cur] || 'rifle';
+      if (rec.weaponId !== wid) this._setPlayerWeapon(rec, wid);
+      // reload: the held weapon tilts / dips so you can see them changing magazines
+      const reloading = (b.flags & 4) !== 0;
+      if (rec.weaponHolder) {
+        if (reloading) rec.weaponHolder.rotation.set(-0.45 - 0.22 * Math.sin(this.time * 9), PI, 0.35 + 0.25 * Math.sin(this.time * 7));
+        else rec.weaponHolder.rotation.set(-(rec.pitch || 0) * 0.65, PI, 0);
+      }
       // lean while running
       const lean = clamp(rec.speed / 7, 0, 1) * 0.08;
       rec.model.rotation.x = lean;
@@ -479,6 +688,8 @@ export class Renderer3D {
     this.baseFov = opts.fov || 78;
     if (opts.reloadUntil !== undefined) { this.vmReloadEnd = opts.reloadUntil; this.vmReloadDur = opts.reloadDur || 1; }
     if (opts.slot !== undefined) this.vmSlot = opts.slot;
+    if (opts.seesSmoke !== undefined) this.seesSmoke = !!opts.seesSmoke;
+    if (opts.gasImmune !== undefined) this.gasImmune = !!opts.gasImmune;
     if (opts.triggerFire) this.fireLocal(opts.weapon, opts.kick || 0.05);
   }
 
@@ -496,6 +707,48 @@ export class Renderer3D {
 
   meleeFx(weaponId = 'knife') { this.vmSwing = 0.3; }
 
+  _updateReloadParts(vm, rp) {
+    const r = vm.reload;
+    if (!r) return;
+    const rr = r.rig;
+    const seg = (a, b) => clamp((rp - a) / (b - a), 0, 1);
+    const ease = (t) => t * t * (3 - 2 * t);
+    if (rp < 0) {
+      if (r.mag) { r.mag.visible = true; r.mag.position.copy(r.magBase.p); r.mag.rotation.x = r.magBase.r; }
+      if (r.slide) { r.slide.position.copy(r.slideBase); r.slide.visible = true; }
+      if (r.shells) { for (const sh of r.shells) sh.visible = false; }
+      if (r.rocket) { r.rocket.visible = true; r.rocket.position.copy(r.rocketBase); }
+      return;
+    }
+    if (rr.kind === 'mag') {
+      const m = r.mag, b = r.magBase;
+      const out = seg(0.10, 0.34), inn = seg(0.42, 0.62), seat = seg(0.62, 0.70);
+      let k = 0, vis = true;
+      if (out > 0 && inn <= 0) { k = ease(out); vis = out < 0.999; }
+      else if (inn > 0) { k = 1 - ease(inn); vis = true; if (inn >= 1) k = 0; }
+      m.visible = vis;
+      // magazine drops straight out of the mag well, then a fresh one is pushed back in
+      m.position.set(b.p.x + 0.02 * k, b.p.y - rr.drop * k - (inn >= 1 ? 0.022 * Math.sin(seat * PI) : 0), b.p.z + 0.12 * k);
+      m.rotation.x = b.r + 0.85 * k;
+      // charging handle / slide racks after the magazine seats
+      const rack = Math.sin(seg(0.68, 0.86) * PI);
+      r.slide.position.set(r.slideBase.x, r.slideBase.y, r.slideBase.z + rr.slideTravel * rack);
+    } else if (rr.kind === 'shells') {
+      const [s1, s2] = r.shells;
+      const k1 = seg(0.12, 0.34), k2 = seg(0.42, 0.62);
+      s1.visible = k1 > 0 && k1 < 1; s1.position.y = rr.at[1] - 0.26 * (1 - ease(k1)); s1.position.z = rr.at[2] + 0.06 * (1 - ease(k1));
+      s2.visible = k2 > 0 && k2 < 1; s2.position.y = rr.at[1] - 0.26 * (1 - ease(k2)); s2.position.z = rr.at[2] + 0.06 * (1 - ease(k2));
+      const pump = Math.sin(seg(0.66, 0.86) * PI);
+      r.slide.position.set(r.slideBase.x, r.slideBase.y, r.slideBase.z + 0.11 * pump);
+    } else if (rr.kind === 'rocket') {
+      const rk = r.rocket, b = r.rocketBase;
+      const out = seg(0.06, 0.28), inn = seg(0.42, 0.66);
+      if (out > 0 && inn <= 0) { rk.visible = out < 0.999; rk.position.z = b.z - 0.65 * ease(out); }
+      else if (inn > 0) { rk.visible = true; rk.position.z = b.z - 0.65 * (1 - ease(inn)); }
+      else { rk.visible = true; rk.position.copy(b); }
+    }
+  }
+
   _updateViewmodel(dt) {
     const id = this.vmodels[this.vmWeapon] ? this.vmWeapon : 'rifle';
     for (const k of Object.keys(this.vmodels)) this.vmodels[k].group.visible = (k === id);
@@ -509,23 +762,28 @@ export class Renderer3D {
     this.vmKick += this.vmKickVel * dt;
     this.vmKickVel += (-this.vmKick * 190 - this.vmKickVel * 16) * dt;
     if (this.vmSwing > 0) this.vmSwing = Math.max(0, this.vmSwing - dt);
-    // reload pose
-    let rl = 0;
+    // reload timeline: weighted dip/tilt + magazine / shells / rocket animation on the weapon itself
+    let rp = -1, rl = 0, step = '';
     if (this.vmReloadEnd > 0) {
       const remain = this.vmReloadEnd - performance.now();
       if (remain <= 0) { this.vmReloadEnd = 0; }
       else {
-        const p = clamp(1 - remain / (this.vmReloadDur * 1000), 0, 1);
-        rl = Math.sin(clamp(p, 0, 1) * PI);
+        rp = clamp(1 - remain / (this.vmReloadDur * 1000), 0, 1);
+        rl = Math.sin(rp * PI);
+        const rr = RELOAD_RIG[id];
+        if (rr) step = rp < 0.10 ? rr.s0 : rp < 0.34 ? rr.s1 : rp < 0.62 ? rr.s2 : rp < 0.88 ? rr.s3 : 'READY';
       }
     }
+    this.reloadProgress = rp; this.reloadStep = step;
+    if (vm) this._updateReloadParts(vm, rp);
+    const tilt = (vm && vm.reload) ? vm.reload.rig.tilt : 1;
+    const rlA = rl * (1 - ads * 0.55);
     const swing = this.vmSwing > 0 ? Math.sin((this.vmSwing / 0.3) * PI) : 0;
-    const movingBob = 0;
-    this.vroot.position.set(px - rl * 0.03 + swing * -0.12, py - rl * 0.1 - ads * 0.004 + Math.sin(performance.now() * 0.004) * 0.003 * (1 - ads), pz + this.vmKick * 0.16 + rl * 0.03);
+    this.vroot.position.set(px - rlA * 0.045 * tilt + swing * -0.12, py - rlA * 0.085 * tilt - ads * 0.004 + Math.sin(performance.now() * 0.004) * 0.003 * (1 - ads), pz + this.vmKick * 0.16 + rlA * 0.055);
     this.vroot.rotation.set(
-      cfg.rot[0] + this.vmKick * 0.55 + rl * 0.55 + swing * 0.45,
-      cfg.rot[1] + rl * 0.35 - swing * 0.5 + ads * 0.0,
-      cfg.rot[2] + rl * -0.5 + swing * 0.5,
+      cfg.rot[0] + this.vmKick * 0.55 + rlA * 0.42 * tilt + swing * 0.45,
+      cfg.rot[1] + rlA * 0.24 - swing * 0.5 + ads * 0.0,
+      cfg.rot[2] + rlA * 0.5 * tilt + swing * 0.5,
     );
     const visible = this.vmVisible && !this.vmHiddenByDead && !this.scope && !!vm;
     this.vroot.visible = visible;
@@ -533,7 +791,6 @@ export class Renderer3D {
       const mz = vm.muzzle;
       this.vflash.position.set(mz.x, mz.y, mz.z);
       if (this.vflashT > 0) { this.vflashT -= dt; if (this.vflashT <= 0) this.vflash.visible = false; }
-      if (!this.vflash.visible && id !== 'knife') { /* hidden until next shot */ }
     }
   }
 
@@ -608,16 +865,18 @@ export class Renderer3D {
   setProjectiles(list) {
     const seen = new Set();
     for (const row of list) {
-      const [id, kind, x, y, z] = row; // kind: 1 rocket, 0 grenade
+      const [id, kind, x, y, z] = row; // kind: 1 rocket, 2 tear-gas canister, 0 frag grenade
       seen.add(id);
       let pr = this.projectiles.get(id);
       if (!pr) {
         let mesh;
+        const smokeCan = kind === 2;
         if (kind === 1) mesh = this.rocketTpl.clone(true);
         else {
           const tpl = this.gunTpl.grenade;
-          mesh = tpl ? tpl.clone(true) : new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 10), new THREE.MeshStandardMaterial({ color: 0x3c4a5a, roughness: 0.6 }));
+          mesh = tpl ? tpl.clone(true) : new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 10), new THREE.MeshStandardMaterial({ color: smokeCan ? 0x8a9a6a : 0x3c4a5a, roughness: 0.6 }));
           mesh.traverse(o => { if (o.isMesh) o.frustumCulled = false; });
+          if (smokeCan) mesh.scale.setScalar(0.9);
         }
         mesh.position.set(x, y, z);
         this.scene.add(mesh);
@@ -674,6 +933,7 @@ export class Renderer3D {
     this._updateParticles(this.sparks, dt);
     this._updateParticles(this.smoke, dt);
     this._updateProjectiles(dt);
+    this._updateSmokes(dt);
     // tracers
     for (const t of this.tracerPool) {
       if (t.life > 0) {

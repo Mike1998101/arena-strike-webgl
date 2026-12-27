@@ -26,6 +26,29 @@ export const TEAMS = [
   { id: 1, key: 'b', name: 'Ghost Squad', color: '#ff6a4d', glow: '#ff4b2e', model: 'bravo' },
 ];
 
+// ---------------------------------------------------------------- costumes (choose in the menu)
+// group = tab in the character picker. model = GLB in public/models/chars (without .glb).
+export const COSTUME_GROUPS = ['Soldiers', 'Knights', 'Specialists'];
+export const COSTUMES = [
+  { id: 'soldier',   name: 'Field Soldier',  group: 'Soldiers',    model: 'alpha',   desc: 'Light infantry kit with a full-face tactical helmet.' },
+  { id: 'ksk',       name: 'KSK Operator',   group: 'Soldiers',    model: 'bravo',   desc: 'German special forces operator in desert camo.' },
+  { id: 'swat',      name: 'SWAT Trooper',   group: 'Soldiers',    model: 'swat',    desc: 'Urban assault gear with heavy body armour.' },
+  { id: 'light',     name: 'Light Infantry', group: 'Soldiers',    model: 'lowpoly', desc: 'Low-poly rifleman — fast, clean silhouette.' },
+  { id: 'knight',    name: 'Strong Knight',  group: 'Knights',     model: 'knight',  desc: 'Plate-armoured medieval knight. Optional costume.' },
+  { id: 'dknight',   name: 'Black Knight',   group: 'Knights',     model: 'knight',  tint: '#4a4e5c', desc: 'Darkened plate armour for night raids.' },
+  { id: 'pilot',     name: 'Orbital Pilot',  group: 'Specialists', model: 'pilot',   desc: 'Lightweight sci-fi flight suit.' },
+  { id: 'robot',     name: 'Patrol Droid',   group: 'Specialists', model: 'robot',   desc: 'Automated urban enforcement unit.' },
+];
+export const DEFAULT_COSTUME = 'soldier';
+
+// ---------------------------------------------------------------- headgear (swappable, smoke interaction)
+export const HEADGEAR = [
+  { id: 'none',    name: 'Combat Helmet',     short: 'Helmet',   desc: 'Standard helmet. Tear gas blurs your screen and smoke blocks your view.', gasImmune: false, seesSmoke: false },
+  { id: 'gas',     name: 'M40 Gas Mask',      short: 'Gas Mask', desc: 'Sealed respirator — immune to tear gas, but you still cannot see through smoke.', gasImmune: true, seesSmoke: false },
+  { id: 'thermal', name: 'TI Thermal Optics', short: 'Thermal',  desc: 'Thermal imaging visor — sees straight through smoke and tear gas.', gasImmune: true, seesSmoke: true },
+];
+export const DEFAULT_HEADGEAR = 'none';
+
 // Weapon balance. Angles in radians, times in seconds.
 export const WEAPONS = {
   rifle: {
@@ -79,26 +102,41 @@ export const WEAPONS = {
     recoil: 0, recoilYaw: 0, zoom: 1, kick: 0.05,
     aoe: { dmg: 115, radius: 7.0 }, fuse: 2.6, throwSpeed: 15.5, nades: 2,
   },
+  smoke: {
+    id: 'smoke', name: 'Tear Gas', slot: 'throw', model: 'grenade', sound: 'smoke',
+    desc: 'Tear-gas canister. Bursts into a thick cloud that hides you and blinds bots.',
+    dmg: 0, headMult: 1, rpm: 60, auto: false, mag: 1, reserve: 1, reload: 0,
+    spread: 0, adsSpread: 0, moveSpread: 0, pellets: 0, range: 0,
+    recoil: 0, recoilYaw: 0, zoom: 1, kick: 0.05,
+    fuse: 1.35, throwSpeed: 15.2, radius: 6.0, duration: 14.0,
+  },
 };
 
-// Slots for the 3 quick-select keys: [primary, secondary, melee]
+// Every operative carries the whole arsenal; 1-6 (or wheel / SWAP) switches at will.
+export const SLOT_IDS = ['rifle', 'shotgun', 'sniper', 'rpg', 'pistol', 'knife'];
+export const PISTOL_SLOT = 4;
+export const KNIFE_SLOT = 5;
 export const DEFAULT_NADES = 2;
+export const DEFAULT_SMOKES = 2;
 export const PRIMARY_IDS = ['rifle', 'shotgun', 'sniper', 'rpg'];
 
-export function weaponSlots(primaryId) {
-  return [primaryId || 'rifle', 'pistol', 'knife'];
-}
+export function weaponSlots() { return SLOT_IDS.slice(); }
 export function magSize(id) { return WEAPONS[id].mag; }
 
-// server-side bot names
-export const BOT_NAMES = [
-  'Viper', 'Reaper', 'Ghost', 'Falcon', 'Blaze', 'Kodiak', 'Raven', 'Havoc', 'Talon', 'Cobra',
-  'Onyx', 'Nova', 'Slate', 'Rogue', 'Frost', 'Ember', 'Ranger', 'Bishop', 'Duke', 'Ace',
+// Maps the player can pick in the menu.
+export const MAP_ORDER = [
+  'snow_fort', 'old_town', 'desert_arena', 'dockyard', 'steelworks',
+  'neon_grid', 'citadel', 'pine_outpost', 'orbital', 'bazaar',
 ];
-
-export const MAP_ORDER = ['snow_fort', 'old_town', 'desert_arena'];
 export const MAPS = {
-  snow_fort: { name: 'Snow Fort', desc: 'Snowbound fort with a walled courtyard and four brick strongholds.' },
-  old_town: { name: 'Old Town', desc: 'A dusty Middle-Eastern town arena with rooftops, stalls and long sightlines.' },
-  desert_arena: { name: 'Desert Duel', desc: 'A compact desert arena with a raised cross-shaped platform.' },
+  snow_fort:    { name: 'Snow Fort',    tag: 'WINTER · FORT',     tone: ['#7fa6d6', '#d8e6f5'], desc: 'Snowbound fort with a walled courtyard and four brick strongholds.' },
+  old_town:     { name: 'Old Town',     tag: 'URBAN · MARKET',    tone: ['#c8a26a', '#7a5a3a'], desc: 'A dusty Middle-Eastern town arena with rooftops, stalls and long sightlines.' },
+  desert_arena: { name: 'Desert Duel',  tag: 'DESERT · SYMMETRY', tone: ['#e0b47a', '#b5763a'], desc: 'A compact desert arena with a raised cross-shaped platform.' },
+  dockyard:     { name: 'Dockyard',     tag: 'HARBOUR · CRATES',  tone: ['#2c7f86', '#b5442f'], desc: 'Shipping containers and loading lanes on a foggy harbour quay.' },
+  steelworks:   { name: 'Steelworks',   tag: 'INDUSTRIAL · FOUNDRY', tone: ['#8a4b2a', '#3f6d8f'], desc: 'Foundry floor packed with vats, furnaces and rusted catwalks.' },
+  neon_grid:    { name: 'Neon Grid',    tag: 'NIGHT · CYBER',     tone: ['#1fe3ff', '#ff2bd6'], desc: 'Dark data plaza lit by glowing pillars and crossing light-lanes.' },
+  citadel:      { name: 'Citadel',      tag: 'MEDIEVAL · KEEP',   tone: ['#d9a441', '#9c9284'], desc: 'A sandy fortress courtyard wrapped around a central keep.' },
+  pine_outpost: { name: 'Pine Outpost', tag: 'FOREST · BUNKERS',  tone: ['#4e7a45', '#7a5a3a'], desc: 'Woodland outpost with log bunkers, rock cover and watchtowers.' },
+  orbital:      { name: 'Orbital Deck', tag: 'SPACE · STATION',   tone: ['#aeb9cb', '#2a3142'], desc: 'White composite station deck with cargo pods and a bright central hub.' },
+  bazaar:       { name: 'Grand Bazaar', tag: 'ADOBE · STALLS',    tone: ['#d3a26e', '#c0392b'], desc: 'Colourful awnings over narrow market alleys and a central fountain.' },
 };

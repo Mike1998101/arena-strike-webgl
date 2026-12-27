@@ -17,7 +17,8 @@ function check(cond, msg) { if (!cond) { failed++; console.log('   FAIL:', msg);
 class Client {
   constructor(name) {
     this.name = name; this.ws = null; this.id = 0;
-    this.rooms = []; this.evs = []; this.snaps = []; this.you = []; this.starts = []; this.ends = []; this.errors = []; this.codes = [];
+    this.rooms = []; this.evs = []; this.snaps = []; this.you = []; this.starts = []; this.ends = []; this.errors = []; this.codes = []; this.welcome = null;
+    this.shotTotal = 0; this.ownShots = 0; this.ownShotWeapons = new Set(); this.hitTotal = 0; this.dmgTotal = 0;
     this.waiters = [];
   }
   connect() {
@@ -27,13 +28,18 @@ class Client {
       this.ws.on('error', reject);
       this.ws.on('message', (data) => {
         let m; try { m = JSON.parse(data.toString()); } catch { return; }
-        if (m.t === 'welcome') this.id = m.id;
+        if (m.t === 'welcome') { this.id = m.id; this.welcome = m; }
         else if (m.t === 'room') { this.rooms.push(m); if (this.rooms.length > 30) this.rooms.shift(); }
         else if (m.t === 'roomCode') this.codes.push(m.code);
         else if (m.t === 'matchStart') this.starts.push(m);
         else if (m.t === 'matchEnd') this.ends.push(m);
         else if (m.t === 'you') this.you.push(m);
-        else if (m.t === 'ev') { this.evs.push(m); if (this.evs.length > 4000) this.evs.shift(); }
+        else if (m.t === 'ev') {
+          this.evs.push(m); if (this.evs.length > 4000) this.evs.shift();
+          if (m.k === 'shot') { this.shotTotal++; if (m.id === this.id) { this.ownShots++; this.ownShotWeapons.add(m.w); } }
+          else if (m.k === 'hit') this.hitTotal++;
+          else if (m.k === 'dmg') this.dmgTotal++;
+        }
         else if (m.t === 'snap') { this.snaps.push(m); if (this.snaps.length > 60) this.snaps.shift(); }
         else if (m.t === 'error') this.errors.push(m.msg);
         this._check();
@@ -65,7 +71,7 @@ console.log('server up on', PORT);
 
 try {
   // ---------- HTTP static checks
-  for (const p of ['/', '/js/main.js', '/js/render3d.js', '/js/audio.js', '/css/style.css', '/shared/config.js', '/shared/maps.js', '/shared/move.js', '/shared/mapdata.json', '/vendor/three.module.js', '/models/guns/rifle.glb', '/models/chars/alpha.glb', '/models/maps/snow_fort.glb', '/audio/rifle_1.mp3']) {
+  for (const p of ['/', '/js/main.js', '/js/render3d.js', '/js/audio.js', '/css/style.css', '/shared/config.js', '/shared/maps.js', '/shared/move.js', '/shared/mapdata.json', '/vendor/three.module.js', '/models/guns/rifle.glb', '/models/chars/alpha.glb', '/models/chars/swat.glb', '/models/chars/knight.glb', '/models/maps/snow_fort.glb', '/models/maps/dockyard.glb', '/audio/rifle_1.mp3']) {
     const r = await fetch(`http://127.0.0.1:${PORT}${p}`);
     check(r.ok && (await r.arrayBuffer()).byteLength > 50, `GET ${p} -> ${r.status}`);
   }
@@ -73,15 +79,18 @@ try {
   // ---------- quick match with 2 humans
   const A = new Client('Alice'); await A.connect();
   const B = new Client('Bob'); await B.connect();
-  A.send({ t: 'hello', name: 'Alice', primary: 'rifle' });
-  B.send({ t: 'hello', name: 'Bob', primary: 'shotgun' });
+  A.send({ t: 'hello', name: 'Alice', costume: 'knight', headgear: 'thermal' });
+  B.send({ t: 'hello', name: 'Bob', costume: 'swat', headgear: 'gas' });
   await sleep(120);
-  A.send({ t: 'quick', name: 'Alice', primary: 'rifle' });
+  check(A.welcome && A.welcome.maps.length === 10, 'welcome lists 10 maps: ' + (A.welcome && A.welcome.maps.length));
+  check(A.welcome && A.welcome.costumes.length >= 6 && A.welcome.headgears.length >= 3, 'welcome lists costumes and headgear');
+  A.send({ t: 'quick', name: 'Alice', costume: 'knight', headgear: 'thermal', map: 'old_town' });
   await A.waitFor(() => A.rooms.some(r => r.state === 'countdown'), 4000, 'countdown state');
   const quickRoom = A.rooms[A.rooms.length - 1];
   check(quickRoom.mode === 'quick' && quickRoom.state === 'countdown' && quickRoom.countdown > 0, 'quick room enters countdown (starts in ' + quickRoom.countdown + 's)');
+  check(quickRoom.map === 'old_town', 'menu map choice applied to quick room: ' + quickRoom.map);
   await sleep(300);
-  B.send({ t: 'quick', name: 'Bob', primary: 'shotgun' });
+  B.send({ t: 'quick', name: 'Bob', costume: 'swat', headgear: 'gas' });
   await A.waitFor(() => { const r = A.rooms[A.rooms.length - 1]; return r.players.length === 2; }, 4000, 'B in room');
   const r2 = A.rooms[A.rooms.length - 1];
   check(r2.players.length === 2 && r2.players[0].team !== r2.players[1].team, 'two humans placed on opposite teams');
@@ -95,6 +104,14 @@ try {
   check(ms.players.filter(p => !p.bot).length === 2 && ms.players.filter(p => p.bot).length === 8, '2 humans + 8 bots');
   check(ms.players.filter(p => p.team === 0).length === 5 && ms.players.filter(p => p.team === 1).length === 5, '5v5 teams');
   check(A.you.length >= 1 && B.you.length >= 1, 'spawn ("you") message received');
+  check(ms.map === 'old_town', 'quick match runs on chosen map: ' + ms.map);
+  check(ms.players.every(p => Array.isArray(p.slots) && p.slots.length === 6), 'every player carries all 6 weapon slots');
+  check(ms.players.every(p => p.slots.includes(p.primary) && p.startSlot >= 0 && p.startSlot < 6), 'every player has a valid start weapon');
+  const aliceMeta = ms.players.find(p => p.id === A.id), bobMeta = ms.players.find(p => p.id === B.id);
+  check(aliceMeta && aliceMeta.costume === 'knight' && aliceMeta.headgear === 'thermal', 'Alice costume/headgear reach matchStart: ' + (aliceMeta && aliceMeta.costume + '/' + (aliceMeta && aliceMeta.headgear)));
+  check(bobMeta && bobMeta.costume === 'swat' && bobMeta.headgear === 'gas', 'Bob costume/headgear reach matchStart: ' + (bobMeta && bobMeta.costume + '/' + (bobMeta && bobMeta.headgear)));
+  check(A.you[0].costume === 'knight' && B.you[0].costume === 'swat', 'spawn message carries costume');
+  check(ms.players.some(p => p.bot && p.costume && p.headgear), 'bots spawn with costumes and headgear');
 
   await A.waitFor(() => A.snaps.length > 2, 3000, 'snapshots A');
   const s0 = A.snaps[0];
@@ -168,16 +185,13 @@ try {
   }
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
   console.log('   [dbg] inputs', sentInputs, 'huntSends', huntSends, 'fireSends', fireSends, 'moved', movedDist.toFixed(1));
-  const evs = A.evs;
-  const shotsSeen = evs.filter(e => e.k === 'shot' && e.id === myId).length;
-  const hitEvents = evs.filter(e => e.k === 'hit').length;
-  const dmgEvents = evs.filter(e => e.k === 'dmg').length;
+  const shotsSeen = A.ownShots;
   check(sentInputs > 100, 'A sent inputs: ' + sentInputs);
   check(movedDist > 1.0, 'A moved in the world (m): ' + movedDist.toFixed(1));
   check(shotsSeen > 3, 'A fired shots (own shot events): ' + shotsSeen);
-  check(hitEvents > 0, 'A registered hits on enemies: ' + hitEvents);
-  check(evs.some(e => e.k === 'shot' && e.id === myId && e.w === 'rifle'), 'rifle shots use the rifle weapon');
-  const bs = B.evs.filter(e => e.k === 'shot').length;
+  check(A.hitTotal > 0, 'A registered hits on enemies: ' + A.hitTotal);
+  check(A.ownShotWeapons.has('rifle'), 'rifle shots use the rifle weapon: ' + [...A.ownShotWeapons].join(','));
+  const bs = B.shotTotal;
   check(bs > 5, 'B observes other shooters via events: ' + bs);
   const lastSnap = A.snaps[A.snaps.length - 1];
   check(lastSnap.pl.every(r => Number.isFinite(r[1] + r[2] + r[3])) && lastSnap.tm > 3, 'snapshots finite and match clock advancing');
@@ -192,10 +206,10 @@ try {
   const C = new Client('Cara'); await C.connect();
   const D = new Client('Dan'); await D.connect();
   await sleep(100);
-  C.send({ t: 'create', name: 'Cara', primary: 'sniper' }); await C.waitFor(() => C.codes.length === 1, 3000, 'room code');
+  C.send({ t: 'create', name: 'Cara', costume: 'pilot', headgear: 'thermal', map: 'bazaar' }); await C.waitFor(() => C.codes.length === 1, 3000, 'room code');
   const code = C.codes[0];
   check(/^[A-Z0-9]{4}$/.test(code), 'custom room code issued: ' + code);
-  D.send({ t: 'join', code, name: 'Dan', primary: 'rpg' }); await D.waitFor(() => D.rooms.length > 0, 3000, 'D joined');
+  D.send({ t: 'join', code, name: 'Dan', costume: 'robot', headgear: 'none' }); await D.waitFor(() => D.rooms.length > 0, 3000, 'D joined');
   await C.waitFor(() => { const r = C.rooms[C.rooms.length - 1]; return r.players.length === 2; }, 3000, 'C sees D');
   const cr = C.rooms[C.rooms.length - 1];
   check(cr.mode === 'custom' && cr.code === code && cr.state === 'lobby', 'custom lobby state ok');
@@ -207,18 +221,37 @@ try {
   check(C.rooms[C.rooms.length - 1].map !== 'old_town', 'non-host cannot change map');
   C.send({ t: 'map', map: 'old_town' }); await C.waitFor(() => C.rooms[C.rooms.length - 1].map === 'old_town', 2000, 'map change');
   check(true, 'host changed map to old_town');
-  D.send({ t: 'primary', primary: 'shotgun' }); await sleep(200);
-  check(D.rooms[D.rooms.length - 1].players.find(p => p.name === 'Dan').primary === 'shotgun', 'player changed primary in lobby');
+  check(cr.map === 'bazaar', 'host chose map at creation: ' + cr.map);
+  const cr2 = C.rooms[C.rooms.length - 1];
+  check(cr2.players.find(p => p.name === 'Cara').costume === 'pilot' && cr2.players.find(p => p.name === 'Dan').costume === 'robot', 'players carry costumes into custom lobby');
+  check(cr2.costumes.length >= 6 && cr2.headgears.length >= 3 && cr2.maps.length === 10, 'custom lobby lists maps, costumes, headgear');
+  D.send({ t: 'look', costume: 'knight', headgear: 'gas' }); await sleep(200);
+  const dm = C.rooms[C.rooms.length - 1].players.find(p => p.name === 'Dan');
+  check(dm.costume === 'knight' && dm.headgear === 'gas', 'player changed costume/headgear in lobby: ' + dm.costume + '/' + dm.headgear);
   C.send({ t: 'start' });
   const okC = await C.waitFor(() => C.starts.length === 1, 4000, 'custom start C');
   const okD = await D.waitFor(() => D.starts.length === 1, 3000, 'custom start D');
   check(okC && okD && C.starts[0].map === 'old_town', 'custom match starts on old_town');
   const cs = C.starts[0];
-  check(cs.players.length === 10 && cs.players.find(p => p.name === 'Dan').primary === 'shotgun', 'custom match has 10 slots and Dan has shotgun');
-  check(C.starts[0].players.find(p => p.name === 'Cara').primary === 'sniper', 'Cara kept sniper primary');
+  check(cs.players.length === 10 && cs.players.every(p => p.slots.length === 6), 'custom match has 10 slots with full inventories');
+  check(cs.players.find(p => p.name === 'Cara').costume === 'pilot' && cs.players.find(p => p.name === 'Dan').costume === 'knight', 'Cara and Dan costumes kept into the match');
+  check(cs.players.find(p => p.name === 'Dan').headgear === 'gas', 'Dan headgear kept into the match');
   await C.waitFor(() => C.snaps.length > 0, 2500, 'custom snapshots C');
   await D.waitFor(() => D.snaps.length > 0, 2500, 'custom snapshots D');
   check(C.snaps.length > 0 && D.snaps.length > 0, 'custom match snapshots flowing');
+  // Tear-gas throw over the wire: Cara throws smoke canisters, the cloud appears in snapshots and as an event.
+  const smokeAt = Date.now();
+  while (Date.now() - smokeAt < 6000 && !C.evs.some(e => e.k === 'smoke')) {
+    C.send({ t: 'input', mx: 0, mz: 0, yaw: 0, pitch: 0, fire: false, fireEdge: false, slot: 0, reload: false, nade: true, nadeKind: 'smoke', jump: false });
+    await sleep(350);
+  }
+  C.send({ t: 'input', mx: 0, mz: 0, yaw: 0, pitch: 0, fire: false, fireEdge: false, slot: 0, reload: false, nade: false, nadeKind: 'smoke', jump: false });
+  check(C.evs.some(e => e.k === 'smoke'), 'tear-gas canister thrown over WebSocket produces a smoke event');
+  await C.waitFor(() => C.snaps.some(s => Array.isArray(s.sm) && s.sm.length > 0), 2500, 'smoke cloud in snapshot');
+  const smSnap = C.snaps[C.snaps.length - 1];
+  check(Array.isArray(smSnap.sm) && smSnap.sm.some(c => c[4] >= 4 && c[5] > 0), 'snapshot carries smoke cloud [id,x,y,z,radius,remaining]');
+  await D.waitFor(() => D.snaps.some(s => Array.isArray(s.sm) && s.sm.length > 0), 2500, 'smoke cloud in D snapshot');
+  check(D.snaps[D.snaps.length - 1].sm.length > 0, 'other clients also see the smoke cloud');
 
   // E joins unknown room -> error
   const E = new Client('Eve'); await E.connect(); await sleep(80);

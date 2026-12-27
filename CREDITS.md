@@ -16,15 +16,27 @@ same license with attribution.
 | 9mm pistol (sidearm) | 9mm Pistol | TORI106 | https://sketchfab.com/3d-models/9mm-pistol-43bc09f5aace4346a8a2b6e1580fc03f |
 | Machete (melee) | Halo UNSC Machete | Aegis_Wolf | https://sketchfab.com/3d-models/none-c4e4bdd872774604980e6269c5f56667 |
 | Frag grenade (throwable) | M69 Frag Grenade | Riley Lewand (rileylewandowski) | https://sketchfab.com/3d-models/none-e94d90f68bdb4fd68d7a0aac6d9c5dd0 |
-| Team A character ("Alpha") | soldier | rsgamershah88 | https://sketchfab.com/3d-models/soldier-99c66e1ff37a4c1b889665acf6803caa |
-| Team B character ("Bravo") | German KSK operator - rigged | 42manako | https://sketchfab.com/3d-models/german-ksk-operator-rigged-110daf3d1884412989e41dc95866c579 |
-| Map: Frozen Fort (snow_fort) | Snow Arena TDM Shooting Map | 00amza | https://sketchfab.com/3d-models/snow-arena-tdm-shooting-map-f97cf4d37f594e8880a7ec0d44d8ba9c |
+| Costume: Field Soldier ("Alpha") | soldier | rsgamershah88 | https://sketchfab.com/3d-models/soldier-99c66e1ff37a4c1b889665acf6803caa |
+| Costume: KSK Operator ("Bravo") | German KSK operator - rigged | 42manako | https://sketchfab.com/3d-models/german-ksk-operator-rigged-110daf3d1884412989e41dc95866c579 |
+| Costume: SWAT Trooper | SWAT_ANIMATED | inssa24 | https://sketchfab.com/3d-models/swat-animated-3df6d65da9c44755b8ed10587dfd1e01 |
+| Costume: Strong Knight | Strong Knight | DJMaesen (bumstrum) | https://sketchfab.com/3d-models/strong-knight-9d912e0fedb44b619fbd2a083bbf174f |
+| Costume: Black Knight (tinted Strong Knight) | Strong Knight | DJMaesen (bumstrum) | https://sketchfab.com/3d-models/strong-knight-9d912e0fedb44b619fbd2a083bbf174f |
+| Costume: Light Infantry | Low Poly Soldier -Free | manoeldarochadeoliveira | https://sketchfab.com/3d-models/low-poly-soldier-free-739772a9b0f14feeb4a4f1b45dadf4e3 |
+| Costume: Orbital Pilot | Low-poly Sci-fi Pilot (Animated) | Jungle Jim | https://sketchfab.com/3d-models/low-poly-sci-fi-pilot-animated-09f2ef270158451f9f3427c54df84d5c |
+| Costume: Patrol Droid | Robot Police Unit (animated) | Jungle Jim | https://sketchfab.com/3d-models/robot-police-unit-animated-36bc284bf5b84a6597db8f6db053c095 |
+| Map: Snow Fort (snow_fort) | Snow Arena TDM Shooting Map | 00amza | https://sketchfab.com/3d-models/snow-arena-tdm-shooting-map-f97cf4d37f594e8880a7ec0d44d8ba9c |
 | Map: Old Town (old_town) | Town Arena TDM Shooting Map | 00amza | https://sketchfab.com/3d-models/town-arena-tdm-shooting-map-0bff6d8e0c244642bd254ba967ccbe2d |
 | Map: Desert Duel (desert_arena) | Desert Arena Environment - Low Poly Game Asset | PolyNeast | https://sketchfab.com/3d-models/desert-arena-environment-low-poly-game-asset-0a1aa381820e4e3e978a969c3110cefa |
 
 Each model above is published on Sketchfab under **CC Attribution 4.0** (https://creativecommons.org/licenses/by/4.0/).
 Changes made for Arena Strike: textures re-encoded to WebP, meshes merged/simplified where needed, characters
-rescaled to ~1.82 m, gun coordinate frames normalised in code.
+rescaled to ~1.82 m, gun coordinate frames normalised in code, the knight model tinted for the Black Knight variant.
+
+## Procedural maps (original work)
+
+The seven arenas **Dockyard, Steelworks, Neon Grid, Citadel, Pine Outpost, Orbital Decay and Grand Bazaar** are
+original, code-generated low-poly geometry (vertex-coloured boxes built by `tools/extra_maps.py` together with their
+collision/navigation grids). They do not use any third-party model or texture and are covered by the project's own code.
 
 ## Audio — Unity FPS Sample (CC-BY)
 

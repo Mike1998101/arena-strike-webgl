@@ -15,6 +15,7 @@
   <div id="hud" class="hidden">
     <div id="vignette"></div>
     <div id="lowhp"></div>
+    <div id="gasOverlay"></div>
 
     <div id="topbar">
       <div class="team ta"><span class="tname">SHADOW OPS</span><b id="scoreA">0</b></div>
@@ -56,15 +57,23 @@
       <div id="ammoRow"><b id="ammoMag">30</b><span>/</span><span id="ammoRes">150</span></div>
       <div id="slots">
         <div class="slot" data-slot="0"><kbd>1</kbd><span id="slot0">M16</span></div>
-        <div class="slot" data-slot="1"><kbd>2</kbd><span id="slot1">9MM</span></div>
-        <div class="slot" data-slot="2"><kbd>3</kbd><span id="slot2">MACHETE</span></div>
+        <div class="slot" data-slot="1"><kbd>2</kbd><span id="slot1">870</span></div>
+        <div class="slot" data-slot="2"><kbd>3</kbd><span id="slot2">AWM</span></div>
+        <div class="slot" data-slot="3"><kbd>4</kbd><span id="slot3">RPG</span></div>
+        <div class="slot" data-slot="4"><kbd>5</kbd><span id="slot4">9MM</span></div>
+        <div class="slot" data-slot="5"><kbd>6</kbd><span id="slot5">MACHETE</span></div>
         <div class="slot nade"><kbd>G</kbd><span id="slotNade">×2</span></div>
+        <div class="slot smoke"><kbd>H</kbd><span id="slotSmoke">×2</span></div>
       </div>
     </div>
 
     <div id="topright">
+      <div class="hud-quick">
+        <button id="btnAimToggle" class="hud-btn aim on">AIM: ON</button>
+        <button id="btnGameMenu" class="hud-btn menu">MENU</button>
+      </div>
       <div id="ping">— ms</div>
-      <div id="sbHint">TAB · SCORES</div>
+      <div id="sbHint">TAB · SCORES · V · AIM ASSIST</div>
     </div>
 
     <div id="respawn" class="hidden">
@@ -105,6 +114,7 @@
       <button class="tb" data-act="reload">RELOAD</button>
       <button class="tb" data-act="jump">JUMP</button>
       <button class="tb" data-act="nade">FRAG</button>
+      <button class="tb" data-act="smoke">GAS</button>
       <button class="tb" data-act="knife">KNIFE</button>
       <button class="tb sm" data-act="swap">SWAP</button>
       <button class="tb sm" data-act="scores">SCORES</button>
@@ -132,40 +142,85 @@
         <div class="brand-sub">ONLINE 5v5 TEAM DEATHMATCH · BOTS FILL EVERY EMPTY SLOT</div>
       </div>
 
-      <div class="menu-grid">
-        <div class="card">
-          <div class="kicker">CALLSIGN</div>
-          <input id="nameInput" class="input" maxlength="14" placeholder="Your name" autocomplete="off" spellcheck="false">
-          <div class="kicker mt">CHOOSE YOUR PRIMARY</div>
-          <div id="loadout" class="loadout"></div>
-        </div>
+      <div class="menu-cols">
+        <aside class="menu-side left">
+          <div class="side-label">CONNECTION</div>
+          <div class="side-val"><b class="ta">ONLINE</b> · WebSocket 5v5<br>Share the link — friends join from anywhere</div>
+          <div class="side-label">NETWORKING ROLE</div>
+          <div class="side-val">QUICK MATCH · SQUAD MEMBER<br>CUSTOM SESSION · HOST / MEMBER</div>
+          <div class="side-label">SESSION NAME</div>
+          <div class="side-val">OPEN LOBBY OR A 4-CHARACTER CUSTOM CODE</div>
+          <div class="side-label">ARSENAL</div>
+          <div class="side-val small">All six weapons on every operative: M16, Remington 870, AWM, RPG-7, 9mm and machete. Frag grenades &amp; tear gas included.</div>
+          <button id="btnQuit" class="btn danger quit-btn">QUIT</button>
+        </aside>
 
-        <div class="card">
-          <div class="kicker">DEPLOY</div>
-          <button id="btnQuick" class="btn primary big">
+        <section class="card menu-card">
+          <div class="kicker">PLAYER NAME</div>
+          <input id="nameInput" class="input" maxlength="14" placeholder="Your name" autocomplete="off" spellcheck="false">
+
+          <div class="kicker mt">CHOOSE CHARACTER</div>
+          <div id="menuCostume" class="pickers char-pickers"></div>
+          <div id="costumeDesc" class="pick-desc"></div>
+
+          <div class="kicker mt">HEADGEAR <span class="muted">· tear-gas &amp; smoke counter</span></div>
+          <div id="menuHeadgear" class="pickers hg-pickers"></div>
+          <div id="headgearDesc" class="pick-desc"></div>
+
+          <div class="kicker mt">CHOOSE MAP</div>
+          <div id="menuMaps" class="pickers map-pickers"></div>
+          <div id="mapDesc" class="pick-desc"></div>
+
+          <div class="kicker mt">CREATE OR JOIN SESSION</div>
+          <button id="btnQuick" class="btn primary big quick-btn">
             <span class="btn-main">QUICK MATCH</span>
-            <span class="btn-sub">Join the open lobby · bots fill both teams</span>
+            <span class="btn-sub">Join the open lobby · uses your selected map · bots fill both teams</span>
           </button>
-          <div class="row gap">
-            <button id="btnCreate" class="btn">CREATE ROOM</button>
-          </div>
-          <div class="join-row">
-            <input id="joinCode" class="input code" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false">
-            <button id="btnJoin" class="btn">JOIN ROOM</button>
+          <div class="session-row">
+            <button id="btnCreate" class="btn">CREATE SESSION</button>
+            <div class="join-row">
+              <input id="joinCode" class="input code" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false">
+              <button id="btnJoin" class="btn">JOIN SESSION</button>
+            </div>
           </div>
           <div class="status" id="netStatus">Connecting…</div>
+        </section>
+
+        <aside class="menu-side right">
+          <div class="side-label">MATCH RULES</div>
+          <div class="side-val">TEAM DEATHMATCH<br>5 v 5 · FIRST TO 50<br>7:00 TIME LIMIT · 3 s RESPAWN</div>
+          <div class="side-label">AIM ASSIST</div>
+          <button id="btnAimMenu" class="btn tiny aim on">AIM: ON</button>
+          <div class="side-val small">When on, the camera is gently pulled toward the nearest visible opponent inside your view. Toggle in-game with <kbd>V</kbd> or the <b>AIM</b> button.</div>
+          <div class="side-label">FIELD CONTROLS</div>
+          <div class="side-val small">
+            <kbd>1</kbd>–<kbd>6</kbd> / wheel — swap weapon<br>
+            <kbd>G</kbd> frag · <kbd>H</kbd> tear gas<br>
+            <kbd>R</kbd> reload · <kbd>V</kbd> aim assist<br>
+            <kbd>TAB</kbd> scores · <kbd>M</kbd> mute
+          </div>
           <div class="menu-actions">
             <button id="btnMuteMenu" class="btn tiny">SOUND: ON</button>
             <button id="btnCredits" class="btn tiny">CREDITS</button>
           </div>
-        </div>
+        </aside>
       </div>
 
       <div class="help">
-        <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · <kbd>SHIFT</kbd> sprint · <kbd>SPACE</kbd> jump</div>
-        <div><kbd>LMB</kbd> fire · <kbd>RMB</kbd> aim · <kbd>R</kbd> reload · <kbd>G</kbd> frag · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> weapons · <kbd>TAB</kbd> scores · <kbd>M</kbd> mute</div>
-        <div class="touch-help">Touch: left stick moves · drag the right side to look · FIRE / AIM / RELOAD / FRAG buttons</div>
+        <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move · <kbd>SHIFT</kbd> sprint · <kbd>SPACE</kbd> jump · <kbd>LMB</kbd> fire · <kbd>RMB</kbd> aim · <kbd>R</kbd> reload</div>
+        <div><kbd>1</kbd>–<kbd>6</kbd> or mouse wheel swap weapons · <kbd>G</kbd> frag grenade · <kbd>H</kbd> tear gas · <kbd>V</kbd> aim assist · <kbd>TAB</kbd> scores</div>
+        <div class="touch-help">Touch: left stick moves · drag the right side to look · FIRE / AIM / RELOAD / FRAG / GAS / KNIFE / SWAP buttons</div>
       </div>
+    </div>
+  </div>
+
+  <!-- ============================== QUIT OVERLAY ============================== -->
+  <div id="quit" class="overlay hidden">
+    <div class="card narrow">
+      <div class="kicker">SESSION CLOSED</div>
+      <h2>Thanks for playing.</h2>
+      <p class="muted">Your browser blocked closing this tab automatically — you can close it now.</p>
+      <button id="btnQuitBack" class="btn primary big">RETURN TO MENU</button>
     </div>
   </div>
 
@@ -185,7 +240,7 @@
       </div>
 
       <div id="roomCodeBox" class="roomcode hidden">
-        <div class="kicker">ROOM CODE — SHARE IT WITH FRIENDS</div>
+        <div class="kicker">SESSION CODE — SHARE IT WITH FRIENDS</div>
         <div class="code-row"><b id="roomCode">ABCD</b><button id="btnCopy" class="btn tiny">COPY INVITE LINK</button></div>
       </div>
 
@@ -202,11 +257,19 @@
 
       <div id="mapPicker" class="map-picker hidden">
         <div class="kicker">MAP <span class="muted" id="mapHint">(host picks)</span></div>
-        <div id="mapButtons" class="map-buttons"></div>
+        <div id="mapButtons" class="pickers map-pickers"></div>
       </div>
 
-      <div class="kicker mt">YOUR PRIMARY <span class="muted">(click to change before the match starts)</span></div>
-      <div id="lobbyLoadout" class="loadout compact"></div>
+      <div class="lobby-look">
+        <div>
+          <div class="kicker">YOUR CHARACTER <span class="muted">(change before the match starts)</span></div>
+          <div id="lobbyCostume" class="pickers char-pickers"></div>
+        </div>
+        <div>
+          <div class="kicker">HEADGEAR</div>
+          <div id="lobbyHeadgear" class="pickers hg-pickers"></div>
+        </div>
+      </div>
 
       <div class="lobby-foot">
         <button id="btnStart" class="btn primary big hidden">START MATCH</button>
